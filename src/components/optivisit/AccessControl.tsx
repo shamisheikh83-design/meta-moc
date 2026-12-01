@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -8,7 +8,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Switch } from "@/components/ui/switch";
-import { ShieldCheck, Trash2, UserPlus, LogOut, KeyRound, Pencil, ArrowRightLeft, Download, ArrowLeft, AlertTriangle, Mail, Lock, Layers, Plus, Copy } from "lucide-react";
+import { ShieldCheck, Trash2, UserPlus, LogOut, KeyRound, Pencil, ArrowRightLeft, Download, ArrowLeft, AlertTriangle, Mail, Lock, Layers, Plus, Copy, ChevronUp, ChevronDown } from "lucide-react";
 import { toast } from "sonner";
 import {
   ROLES,
@@ -37,7 +37,12 @@ import {
   deleteProfile,
   applyProfile,
   usersOnProfile,
+  sortAccessUsers,
+  moveAccessUserInOrder,
+  getAccessUserManualOrder,
+  setAccessUserManualOrder,
   type AccessProfile,
+  type AccessUserSortMode,
   type AppUser,
   type ProfileBaseRole,
   type Role,
@@ -312,9 +317,18 @@ function SuperUserPanel({
   onChanged: () => void;
 }) {
   const supers = superAdmins(users);
-  const sorted = useMemo(() => [...users].sort((a, b) => a.name.localeCompare(b.name)), [users]);
+  const [sortMode, setSortMode] = useState<AccessUserSortMode>("role");
+  const [manualOrder, setManualOrder] = useState<string[]>([]);
+  useEffect(() => setManualOrder(getAccessUserManualOrder()), []);
+  const sorted = useMemo(() => sortAccessUsers(users, sortMode, manualOrder), [users, sortMode, manualOrder]);
   const pending = users.filter((u) => u.pinResetRequestedAt);
   const profiles = profileStore.getProfiles();
+
+  const moveUser = (userId: string, direction: -1 | 1) => {
+    const next = moveAccessUserInOrder(sorted.map((user) => user.id), userId, direction);
+    setManualOrder(next);
+    setAccessUserManualOrder(next);
+  };
 
   /** One dropdown covers built-in levels and custom profiles. */
   const changeLevel = (u: AppUser, value: string) => {
@@ -338,7 +352,17 @@ function SuperUserPanel({
         <p className="text-xs text-muted-foreground">
           {supers.length}/{MAX_SUPER_ADMINS} Super Users · {users.length} total · {profiles.length} custom profile{profiles.length === 1 ? "" : "s"}
         </p>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <Select value={sortMode} onValueChange={(value) => setSortMode(value as AccessUserSortMode)}>
+            <SelectTrigger className="h-8 w-[145px] text-xs" aria-label="Sort users">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="role">Sort by role</SelectItem>
+              <SelectItem value="name">A–Z</SelectItem>
+              <SelectItem value="manual">Manual order</SelectItem>
+            </SelectContent>
+          </Select>
           <ProfilesDialog onChanged={onChanged} />
           <AddUserDialog onChanged={onChanged} supersCount={supers.length} />
         </div>
@@ -354,7 +378,7 @@ function SuperUserPanel({
       )}
 
       <div className="space-y-2">
-        {sorted.map((u) => (
+        {sorted.map((u, index) => (
           <div key={u.id} className={`rounded-xl border p-3 space-y-2 ${u.pinResetRequestedAt ? "border-amber-300 dark:border-amber-800" : ""}`}>
             <div className="flex items-start justify-between gap-2">
               <div className="min-w-0">
@@ -369,6 +393,32 @@ function SuperUserPanel({
                 <div className="text-[11px] text-muted-foreground">@{u.username}{u.email ? ` · ${u.email}` : ""}</div>
               </div>
               <div className="flex flex-wrap items-center justify-end gap-1">
+                {sortMode === "manual" && (
+                  <>
+                    <Button
+                      size="icon"
+                      variant="ghost"
+                      className="h-7 w-7"
+                      aria-label={`Move ${u.name} up`}
+                      title="Move up"
+                      disabled={index === 0}
+                      onClick={() => moveUser(u.id, -1)}
+                    >
+                      <ChevronUp className="h-4 w-4" />
+                    </Button>
+                    <Button
+                      size="icon"
+                      variant="ghost"
+                      className="h-7 w-7"
+                      aria-label={`Move ${u.name} down`}
+                      title="Move down"
+                      disabled={index === sorted.length - 1}
+                      onClick={() => moveUser(u.id, 1)}
+                    >
+                      <ChevronDown className="h-4 w-4" />
+                    </Button>
+                  </>
+                )}
                 {u.pinResetRequestedAt && <PinResetRequestDialog user={u} onChanged={onChanged} />}
                 <PermissionsDialog user={u} onChanged={onChanged} />
                 {isScopedRole(u.role) && <SalesmenDialog user={u} onChanged={onChanged} />}

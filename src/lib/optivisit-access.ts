@@ -167,6 +167,54 @@ export type AppUser = {
   pinResetRequestIdentifier?: string;
 };
 
+export type AccessUserSortMode = "role" | "name" | "manual";
+
+/** Sorts the Access Level Control user list without changing the saved user records. */
+export function sortAccessUsers(
+  users: AppUser[],
+  mode: AccessUserSortMode,
+  manualOrder: string[] = [],
+): AppUser[] {
+  const byName = (a: AppUser, b: AppUser) =>
+    a.name.localeCompare(b.name, undefined, { sensitivity: "base" }) ||
+    a.username.localeCompare(b.username, undefined, { sensitivity: "base" });
+
+  if (mode === "name") return [...users].sort(byName);
+  if (mode === "role") {
+    return [...users].sort((a, b) => ROLES.indexOf(a.role) - ROLES.indexOf(b.role) || byName(a, b));
+  }
+
+  const availableIds = new Set(users.map((user) => user.id));
+  const orderedIds: string[] = [];
+  const seenIds = new Set<string>();
+  for (const id of manualOrder) {
+    if (availableIds.has(id) && !seenIds.has(id)) {
+      orderedIds.push(id);
+      seenIds.add(id);
+    }
+  }
+  for (const user of users) {
+    if (!seenIds.has(user.id)) {
+      orderedIds.push(user.id);
+      seenIds.add(user.id);
+    }
+  }
+  const rank = new Map(orderedIds.map((id, index) => [id, index]));
+  return [...users].sort((a, b) => (rank.get(a.id) ?? 0) - (rank.get(b.id) ?? 0));
+}
+
+export function moveAccessUserInOrder(userIds: string[], userId: string, direction: -1 | 1): string[] {
+  const from = userIds.indexOf(userId);
+  const to = from + direction;
+  if (from < 0 || to < 0 || to >= userIds.length) return [...userIds];
+
+  const next = [...userIds];
+  const [moved] = next.splice(from, 1);
+  if (moved === undefined) return next;
+  next.splice(to, 0, moved);
+  return next;
+}
+
 
 /** Roles whose data visibility is limited to their linked salesmen. */
 export const SCOPED_ROLES: Role[] = ["Agent", "Member", "Guest"];
@@ -185,6 +233,7 @@ export function scopedSalesmanIds(user: AppUser | null): string[] | null {
 const K_USERS = "ov_users";
 const K_PROFILES = "ov_access_profiles";
 const K_CURRENT = "ov_current_user";
+const K_USER_MANUAL_ORDER = "ov_access_user_manual_order";
 
 function read<T>(k: string, fallback: T): T {
   if (typeof window === "undefined") return fallback;
@@ -208,6 +257,15 @@ export const accessStore = {
     else sessionStorage.removeItem(K_CURRENT);
   },
 };
+
+export function getAccessUserManualOrder(): string[] {
+  const saved = read<unknown>(K_USER_MANUAL_ORDER, []);
+  return Array.isArray(saved) && saved.every((id): id is string => typeof id === "string") ? saved : [];
+}
+
+export function setAccessUserManualOrder(userIds: string[]) {
+  if (typeof window !== "undefined") localStorage.setItem(K_USER_MANUAL_ORDER, JSON.stringify(userIds));
+}
 
 /** Super Admins are always synced to every feature/module in the catalog. */
 export function effectivePermissions(user: AppUser | null): string[] {

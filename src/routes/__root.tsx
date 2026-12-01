@@ -93,8 +93,6 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
       { name: "twitter:site", content: "@Lovable" },
       { name: "twitter:title", content: "Meta Opti Connect" },
       { name: "twitter:description", content: "Salesmen to Opticians Visit Recorder - Log salesmen visits to optician shops for engagement, complaints, marketing jobs, getting orders and awareness." },
-      { property: "og:image", content: "https://storage.googleapis.com/gpt-engineer-file-uploads/attachments/og-images/8bc5bbc4-c0f3-449e-bab4-a7634328fd20" },
-      { name: "twitter:image", content: "https://storage.googleapis.com/gpt-engineer-file-uploads/attachments/og-images/8bc5bbc4-c0f3-449e-bab4-a7634328fd20" },
     ],
     links: [
       { rel: "preconnect", href: "https://fonts.googleapis.com" },
