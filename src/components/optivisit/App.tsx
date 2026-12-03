@@ -32,6 +32,8 @@ export function OptiVisitApp({ onLock }: { onLock: () => void }) {
   const [salesmen, setSalesmen] = useState<Salesman[]>([]);
   const [products, setProducts] = useState<Product[]>([]);
   const [currentUser, setCurrentUser] = useState<AppUser | null>(null);
+  const [visitsSelectionByUser, setVisitsSelectionByUser] = useState<Record<string, string[]>>({});
+  const visitFilterUserKey = currentUser?.id ?? "owner";
   const [accessVersion, setAccessVersion] = useState(0);
   const [presenceCount, setPresenceCount] = useState(1);
 
@@ -166,7 +168,17 @@ export function OptiVisitApp({ onLock }: { onLock: () => void }) {
           )}
           {visibleTabs.includes("visits") && (
             <TabsContent value="visits">
-              <VisitsTab visits={visibleVisits} retailers={visibleRetailers} salesmen={visibleSalesmen} refresh={refreshVisits} allowed={allowed} />
+              <VisitsTab
+                visits={visibleVisits}
+                retailers={visibleRetailers}
+                salesmen={visibleSalesmen}
+                refresh={refreshVisits}
+                allowed={allowed}
+                picked={visitsSelectionByUser[visitFilterUserKey] ?? null}
+                onPickedChange={(selected) =>
+                  setVisitsSelectionByUser((current) => ({ ...current, [visitFilterUserKey]: selected }))
+                }
+              />
             </TabsContent>
           )}
           {visibleTabs.includes("planner") && (
@@ -673,7 +685,7 @@ function RecentVisitsSection({
                       <div className="min-w-0">
                         <div className="text-sm font-medium truncate">{r?.name ?? "Unknown retailer"}</div>
                         <div className="text-xs text-muted-foreground">
-                          {formatAppDate(v.date)} · {v.purpose || "Visit"}
+                          {formatAppDate(v.date)} · {v.salesman || "Unassigned"} · {v.purpose || "Visit"}
                         </div>
                       </div>
                       <OutcomeBadge outcome={v.outcome} />
@@ -998,6 +1010,7 @@ function VisitLog({
   refresh,
   visitCounts,
   countPeriodLabel,
+  canDelete,
 }: {
   /** Visits already narrowed by the Visits tab's salesman and date-range filters. */
   visits: Visit[];
@@ -1007,6 +1020,7 @@ function VisitLog({
   visitCounts: Map<string, number>;
   /** Short description of the selected date range, e.g. "this month". */
   countPeriodLabel: string;
+  canDelete: boolean;
 }) {
   const [query, setQuery] = useState("");
   const [sort, setSort] = useState<"newest" | "oldest" | "retailer" | "salesman">("newest");
@@ -1066,6 +1080,10 @@ function VisitLog({
     setCollapsedGroups((prev) => (prev.includes(k) ? prev.filter((x) => x !== k) : [...prev, k]));
 
   const remove = (id: string) => {
+    if (!canDelete) {
+      toast.error("You don't have permission to delete visits");
+      return;
+    }
     if (!confirm("Delete this visit?")) return;
     store.setVisits(store.getVisits().filter((v) => v.id !== id));
     refresh();
@@ -1077,6 +1095,7 @@ function VisitLog({
         v={v}
         r={retailerById.get(v.retailerId)}
         onDelete={() => remove(v.id)}
+        canDelete={canDelete}
         count={visitCounts.get(v.retailerId)}
         countPeriodLabel={countPeriodLabel}
         timeOnly={groupBy === "date"}
@@ -1171,6 +1190,7 @@ function VisitRowContent({
   v,
   r,
   onDelete,
+  canDelete,
   count,
   countPeriodLabel,
   timeOnly,
@@ -1178,6 +1198,7 @@ function VisitRowContent({
   v: Visit;
   r?: Retailer;
   onDelete: () => void;
+  canDelete: boolean;
   /** How many times this shop was visited in the selected date range. */
   count?: number;
   countPeriodLabel?: string;
@@ -1209,9 +1230,11 @@ function VisitRowContent({
             <span className="hidden sm:inline">visit{count === 1 ? "" : "s"}{countPeriodLabel ? ` ${countPeriodLabel}` : ""}</span>
           </span>
         )}
-        <Button variant="ghost" size="icon" className="h-9 w-9 shrink-0" onClick={onDelete} aria-label="Delete visit">
-          <Trash2 className="w-4 h-4 text-muted-foreground" />
-        </Button>
+        {canDelete && (
+          <Button variant="ghost" size="icon" className="h-9 w-9 shrink-0" onClick={onDelete} aria-label="Delete visit">
+            <Trash2 className="w-4 h-4 text-muted-foreground" />
+          </Button>
+        )}
       </div>
     </div>
   );
@@ -1224,10 +1247,12 @@ function todayISODate() {
 function VisitDialog({
   retailers,
   onSaved,
+  canCreate,
   presetRetailer,
 }: {
   retailers: Retailer[];
   onSaved: () => void;
+  canCreate: boolean;
   presetRetailer?: Retailer;
 }) {
   const [retailerId, setRetailerId] = useState(presetRetailer?.id ?? "");
@@ -1270,6 +1295,7 @@ function VisitDialog({
   }, [retailerId]);
 
   const save = () => {
+    if (!canCreate) return toast.error("You don't have permission to record visits");
     if (!retailerId) return toast.error("Please select a retailer");
     if (!date) return toast.error("Please select a visit date");
     if (purpose === "Other" && !otherPurpose.trim()) return toast.error("Please describe the purpose");
@@ -4896,17 +4922,20 @@ function VisitsTab({
   salesmen,
   refresh,
   allowed,
+  picked,
+  onPickedChange,
 }: {
   visits: Visit[];
   retailers: Retailer[];
   salesmen: Salesman[];
   refresh: () => void;
   allowed: (p: string) => boolean;
+  picked: string[] | null;
+  onPickedChange: (selected: string[]) => void;
 }) {
   const sortedSalesmen = useMemo(() => [...salesmen].sort((a, b) => a.name.localeCompare(b.name)), [salesmen]);
   const allKeys = useMemo(() => [...sortedSalesmen.map((s) => s.id), UNASSIGNED_KEY], [sortedSalesmen]);
   // Everything starts selected. Ids of salesmen that no longer exist are simply ignored.
-  const [picked, setPicked] = useState<string[] | null>(null);
   const [open, setOpen] = useState(false);
   const [view, setView] = useState<VisitsView>("shops");
   const [newOpen, setNewOpen] = useState(false);
@@ -4920,7 +4949,7 @@ function VisitsTab({
   const selected = (picked ?? allKeys).filter((k) => allKeys.includes(k));
   const isAll = selected.length === allKeys.length;
   const toggle = (key: string) => {
-    setPicked(selected.includes(key) ? selected.filter((k) => k !== key) : [...selected, key]);
+    onPickedChange(selected.includes(key) ? selected.filter((k) => k !== key) : [...selected, key]);
   };
   const noneSelected = selected.length === 0;
 
@@ -5001,18 +5030,22 @@ function VisitsTab({
 
   const showShops = allowed("module.salesmanVisitLog");
   const showHistory = allowed("module.visitLog");
+  const canCreateVisit = allowed("visit.create");
+  const canDeleteVisit = allowed("visit.delete");
   const activeView: VisitsView | null = showShops && showHistory ? view : showShops ? "shops" : showHistory ? "history" : null;
 
   return (
     <div className="space-y-4 pt-2">
       <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2">
         <h2 className="text-lg font-semibold">Visits</h2>
-        <Dialog open={newOpen} onOpenChange={setNewOpen}>
-          <DialogTrigger asChild>
-            <Button size="sm" className="min-h-10"><Plus className="w-4 h-4 mr-1" /> New visit</Button>
-          </DialogTrigger>
-          {newOpen && <VisitDialog retailers={retailers} onSaved={() => { refresh(); setNewOpen(false); }} />}
-        </Dialog>
+        {canCreateVisit && (
+          <Dialog open={newOpen} onOpenChange={setNewOpen}>
+            <DialogTrigger asChild>
+              <Button size="sm" className="min-h-10"><Plus className="w-4 h-4 mr-1" /> New visit</Button>
+            </DialogTrigger>
+            {newOpen && <VisitDialog retailers={retailers} canCreate={canCreateVisit} onSaved={() => { refresh(); setNewOpen(false); }} />}
+          </Dialog>
+        )}
       </div>
 
       <div className="space-y-2">
@@ -5087,8 +5120,8 @@ function VisitsTab({
             <div className="mb-1 flex items-center justify-between">
               <span className="text-[11px] text-muted-foreground">Pick whose visits and shops to show</span>
               <div className="flex items-center gap-1">
-                <Button size="sm" variant="ghost" className="h-7 text-xs" disabled={isAll} onClick={() => setPicked(allKeys)}>Check all</Button>
-                <Button size="sm" variant="ghost" className="h-7 text-xs" disabled={noneSelected} onClick={() => setPicked([])}>Uncheck all</Button>
+                <Button size="sm" variant="ghost" className="h-7 text-xs" disabled={isAll} onClick={() => onPickedChange(allKeys)}>Check all</Button>
+                <Button size="sm" variant="ghost" className="h-7 text-xs" disabled={noneSelected} onClick={() => onPickedChange([])}>Uncheck all</Button>
                 <Button size="sm" variant="ghost" className="h-7 text-xs" onClick={() => setOpen(false)}>Done</Button>
               </div>
             </div>
@@ -5164,6 +5197,7 @@ function VisitsTab({
           fromDate={fromDate}
           toDate={toDate}
           refresh={refresh}
+          canCreate={canCreateVisit}
         />
       )}
       {!noneSelected && activeView === "history" && (
@@ -5173,6 +5207,7 @@ function VisitsTab({
           refresh={refresh}
           visitCounts={visitCounts}
           countPeriodLabel={countPeriodLabel}
+          canDelete={canDeleteVisit}
         />
       )}
     </div>
@@ -5201,6 +5236,7 @@ function SalesmanVisitLog({
   fromDate,
   toDate,
   refresh,
+  canCreate,
 }: {
   /** Every retailer this user can see (for the Record dialog). */
   retailers: Retailer[];
@@ -5214,6 +5250,7 @@ function SalesmanVisitLog({
   fromDate: string;
   toDate: string;
   refresh: () => void;
+  canCreate: boolean;
 }) {
   const [target, setTarget] = useState<Retailer | null>(null);
   const [countTarget, setCountTarget] = useState<Retailer | null>(null);
@@ -5243,6 +5280,14 @@ function SalesmanVisitLog({
 
   // "Last visit" ignores the date filter, so a shop skipped this month still shows when it was last seen.
   const lastVisit = useMemo(() => lastVisitByRetailer(scopedVisits), [scopedVisits]);
+  const latestVisitRecord = useMemo(() => {
+    const latest = new Map<string, Visit>();
+    scopedVisits.forEach((visit) => {
+      const current = latest.get(visit.retailerId);
+      if (!current || visit.date.localeCompare(current.date) > 0) latest.set(visit.retailerId, visit);
+    });
+    return latest;
+  }, [scopedVisits]);
 
   /** Shops matching the search box, in the chosen column order. */
   const matched = useMemo(() => {
@@ -5342,6 +5387,7 @@ function SalesmanVisitLog({
           ? "border-yellow-500/30 bg-yellow-500/15 text-yellow-800 dark:text-yellow-300"
           : "border-green-500/25 bg-green-500/10 text-green-700 dark:text-green-300";
     const last = lastVisit.get(r.id);
+    const lastRecord = latestVisitRecord.get(r.id);
     const lastText = last ? formatShortDate(last) : "Never";
     const salesmanName = salesmanNameById.get(r.salesmanId ?? "") ?? "Unassigned";
     const detail = [normalizeCity(r.city || ""), r.area, salesmanName, r.category].filter(Boolean).join(" · ");
@@ -5353,6 +5399,11 @@ function SalesmanVisitLog({
             {detail}
             <span className="sm:hidden"> · {last ? `Last ${lastText}` : "Never visited"}</span>
           </div>
+          {lastRecord && (
+            <div className="truncate text-[10px] text-muted-foreground/90">
+              Last visit by {lastRecord.salesman || "Unassigned"}
+            </div>
+          )}
         </div>
         <button
           type="button"
@@ -5366,15 +5417,17 @@ function SalesmanVisitLog({
         <span className={`hidden text-xs tabular-nums sm:block ${last ? "text-muted-foreground" : "text-muted-foreground/60"}`}>
           {lastText}
         </span>
-        <Button
-          size="sm"
-          variant="outline"
-          className="h-9 w-9 justify-self-end px-0 text-xs sm:w-auto sm:px-2.5"
-          onClick={() => setTarget(r)}
-          aria-label={`Record visit for ${r.name}`}
-        >
-          <Plus className="w-3.5 h-3.5 sm:mr-1" /> <span className="hidden sm:inline">Record</span>
-        </Button>
+        {canCreate && (
+          <Button
+            size="sm"
+            variant="outline"
+            className="h-9 w-9 justify-self-end px-0 text-xs sm:w-auto sm:px-2.5"
+            onClick={() => setTarget(r)}
+            aria-label={`Record visit for ${r.name}`}
+          >
+            <Plus className="w-3.5 h-3.5 sm:mr-1" /> <span className="hidden sm:inline">Record</span>
+          </Button>
+        )}
       </li>
     );
   };
@@ -5498,11 +5551,12 @@ function SalesmanVisitLog({
         </p>
       )}
 
-      <Dialog open={!!target} onOpenChange={(o) => !o && setTarget(null)}>
-        {target && (
+      <Dialog open={canCreate && !!target} onOpenChange={(o) => !o && setTarget(null)}>
+        {target && canCreate && (
           <VisitDialog
             retailers={retailers}
             presetRetailer={target}
+            canCreate={canCreate}
             onSaved={() => { refresh(); setTarget(null); }}
           />
         )}
