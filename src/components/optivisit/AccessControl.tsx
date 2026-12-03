@@ -31,6 +31,7 @@ import {
   isScopedRole,
   setSalesmanIds,
   setAccessViewOnly,
+  setSeeOnlineUsers,
   PROFILE_BASE_ROLES,
   profileStore,
   saveProfile,
@@ -48,7 +49,7 @@ import {
   type Role,
 } from "@/lib/optivisit-access";
 import { formatAppDateTime } from "@/lib/app-time";
-import { store, type Salesman } from "@/lib/optivisit-store";
+import { setSessionUser, store, type Salesman } from "@/lib/optivisit-store";
 import {
   countUserData,
   deleteUserData,
@@ -77,7 +78,7 @@ export function AccessControl({
         <div className="flex items-start justify-between gap-2">
           <div>
             <h3 className="text-sm font-semibold flex items-center gap-1.5">
-              <ShieldCheck className="w-4 h-4" /> Access level control
+              <ShieldCheck className="w-4 h-4" /> User Management
             </h3>
             <p className="text-xs text-muted-foreground mt-1">
               Signed in as <span className="font-medium">{currentUser.name}</span> · {currentUser.role}
@@ -144,7 +145,7 @@ function OwnAccessView({ currentUser }: { currentUser: AppUser }) {
     return (
       <div className="rounded-xl border p-4 space-y-3">
         <h3 className="text-sm font-semibold flex items-center gap-1.5">
-          <ShieldCheck className="w-4 h-4" /> Access level control
+          <ShieldCheck className="w-4 h-4" /> User Management
         </h3>
         <div className="flex flex-col items-center text-center gap-2 py-2">
           <span className="flex h-10 w-10 items-center justify-center rounded-full bg-muted">
@@ -152,7 +153,7 @@ function OwnAccessView({ currentUser }: { currentUser: AppUser }) {
           </span>
           <div>
             <p className="text-sm font-medium">Signed out</p>
-            <p className="text-[11px] text-muted-foreground mt-0.5">
+            <p className="text-[0.6875rem] text-muted-foreground mt-0.5">
               Re-enter your PIN to view your own access level details.
             </p>
           </div>
@@ -172,7 +173,7 @@ function OwnAccessView({ currentUser }: { currentUser: AppUser }) {
               <KeyRound className="w-3.5 h-3.5 mr-1" /> View access
             </Button>
           </div>
-          {error && <p className="text-[11px] text-destructive">{error}</p>}
+          {error && <p className="text-[0.6875rem] text-destructive">{error}</p>}
         </div>
       </div>
     );
@@ -182,7 +183,7 @@ function OwnAccessView({ currentUser }: { currentUser: AppUser }) {
     <div className="space-y-2">
       <div className="flex items-center justify-between gap-2">
         <h3 className="text-sm font-semibold flex items-center gap-1.5">
-          <ShieldCheck className="w-4 h-4" /> Access level control
+          <ShieldCheck className="w-4 h-4" /> User Management
         </h3>
         <Button size="sm" variant="ghost" className="h-7 text-xs" onClick={() => setUnlocked(false)}>
           <Lock className="w-3.5 h-3.5 mr-1" /> Sign out
@@ -191,12 +192,12 @@ function OwnAccessView({ currentUser }: { currentUser: AppUser }) {
       <div className="rounded-xl border p-3 flex items-center justify-between gap-2">
         <div>
           <p className="text-xs font-medium">{currentUser.role}</p>
-          <p className="text-[11px] text-muted-foreground">{effectivePermissions(currentUser).length} permissions</p>
+          <p className="text-[0.6875rem] text-muted-foreground">{effectivePermissions(currentUser).length} permissions</p>
         </div>
-        <Badge variant="secondary" className="text-[10px]">View only</Badge>
+        <Badge variant="secondary" className="text-[0.625rem]">View only</Badge>
       </div>
       <PermissionChecklistByGroup value={effectivePermissions(currentUser)} />
-      <p className="text-[10px] text-muted-foreground">Only a Super User can change access levels.</p>
+      <p className="text-[0.625rem] text-muted-foreground">Only a Super User can change access levels.</p>
     </div>
   );
 }
@@ -211,6 +212,7 @@ function FirstSuperUser({ onChanged }: { onChanged: () => void }) {
     const res = await createUser({ name, username, role: "Super Admin", pin, permissions: allPermissionIds() });
     if (!res.ok) return toast.error(res.error);
     accessStore.setCurrentUserId(res.user.id);
+    setSessionUser(res.user.id);
     toast.success("Super User created — all features linked");
     onChanged();
   };
@@ -218,7 +220,7 @@ function FirstSuperUser({ onChanged }: { onChanged: () => void }) {
   return (
     <div className="space-y-3">
       <h3 className="text-sm font-semibold flex items-center gap-1.5">
-        <ShieldCheck className="w-4 h-4" /> Access level control
+        <ShieldCheck className="w-4 h-4" /> User Management
       </h3>
       <p className="text-xs text-muted-foreground">
         Create the first Super User. Super Users are automatically linked to every tab, module, feature, status,
@@ -246,6 +248,7 @@ function SignInPanel({ users, onChanged }: { users: AppUser[]; onChanged: () => 
   const submit = async () => {
     const user = await signIn(username, pin);
     if (!user) return toast.error("Invalid user ID/email or PIN");
+    setSessionUser(user.id);
     toast.success(`Welcome ${user.name}`);
     onChanged();
   };
@@ -291,9 +294,9 @@ function SignInPanel({ users, onChanged }: { users: AppUser[]; onChanged: () => 
   return (
     <div className="space-y-3">
       <h3 className="text-sm font-semibold flex items-center gap-1.5">
-        <KeyRound className="w-4 h-4" /> Sign in
+        <ShieldCheck className="w-4 h-4" /> User Management
       </h3>
-      <p className="text-xs text-muted-foreground">{users.length} user{users.length === 1 ? "" : "s"} registered on this device.</p>
+      <p className="text-xs text-muted-foreground">Sign in to continue · {users.length} user{users.length === 1 ? "" : "s"} registered on this device.</p>
       <Row label="User ID or email"><Input value={username} onChange={(e) => setUsername(e.target.value)} placeholder="User ID or email" /></Row>
       <Row label="PIN">
         <Input type="password" inputMode="numeric" maxLength={4} value={pin} onChange={(e) => setPin(e.target.value.replace(/\D/g, ""))} placeholder="••••" />
@@ -385,12 +388,12 @@ function SuperUserPanel({
                 <div className="flex items-center gap-1.5 flex-wrap">
                   <div className="text-sm font-medium truncate">{u.name}</div>
                   {u.pinResetRequestedAt && (
-                    <Badge className="text-[10px] bg-amber-100 text-amber-800 hover:bg-amber-100 dark:bg-amber-950 dark:text-amber-300">
+                    <Badge className="text-[0.625rem] bg-amber-100 text-amber-800 hover:bg-amber-100 dark:bg-amber-950 dark:text-amber-300">
                       <AlertTriangle className="w-3 h-3 mr-1" /> Reset requested
                     </Badge>
                   )}
                 </div>
-                <div className="text-[11px] text-muted-foreground">@{u.username}{u.email ? ` · ${u.email}` : ""}</div>
+                <div className="text-[0.6875rem] text-muted-foreground">@{u.username}{u.email ? ` · ${u.email}` : ""}</div>
               </div>
               <div className="flex flex-wrap items-center justify-end gap-1">
                 {sortMode === "manual" && (
@@ -437,18 +440,18 @@ function SuperUserPanel({
                   <LevelOptions profiles={profiles} />
                 </SelectContent>
               </Select>
-              <Badge variant="secondary" className="text-[10px]">
+              <Badge variant="secondary" className="text-[0.625rem]">
                 {effectivePermissions(u).length} permissions
               </Badge>
               {u.profileId && profiles.some((p) => p.id === u.profileId) && (
-                <Badge variant="outline" className="text-[10px]">Custom profile · {u.role} data scope</Badge>
+                <Badge variant="outline" className="text-[0.625rem]">Custom profile · {u.role} data scope</Badge>
               )}
             </div>
             {u.role !== "Super Admin" && (
               <div className="flex items-center justify-between gap-2 rounded-lg border px-2.5 py-1.5">
                 <div className="min-w-0">
-                  <p className="text-[11px] font-medium leading-tight">Access view-only mode</p>
-                  <p className="text-[10px] text-muted-foreground">
+                  <p className="text-[0.6875rem] font-medium leading-tight">Access view-only mode</p>
+                  <p className="text-[0.625rem] text-muted-foreground">
                     Let this user view their own access details (PIN-gated).
                   </p>
                 </div>
@@ -460,6 +463,25 @@ function SuperUserPanel({
                     onChanged();
                   }}
                   aria-label="Access view-only mode"
+                />
+              </div>
+            )}
+            {u.role === "Admin" && (
+              <div className="flex items-center justify-between gap-2 rounded-lg border px-2.5 py-1.5">
+                <div className="min-w-0">
+                  <p className="text-[0.6875rem] font-medium leading-tight">See who is signed in</p>
+                  <p className="text-[0.625rem] text-muted-foreground">
+                    Show this Admin the signed-in count and names on the top bar.
+                  </p>
+                </div>
+                <Switch
+                  checked={u.seeOnlineUsers !== false}
+                  onCheckedChange={(v) => {
+                    setSeeOnlineUsers(u.id, v);
+                    toast.success(v ? `${u.name} can now see who is signed in` : `${u.name} can no longer see who is signed in`);
+                    onChanged();
+                  }}
+                  aria-label={`Let ${u.name} see who is signed in`}
                 />
               </div>
             )}
@@ -617,7 +639,7 @@ function AddUserDialog({ onChanged, supersCount }: { onChanged: () => void; supe
           ) : (
             <>
               {profileId && (
-                <p className="text-[11px] text-muted-foreground">
+                <p className="text-[0.6875rem] text-muted-foreground">
                   Follows this custom profile. Changing any box below makes it a one-off setup for this user.
                 </p>
               )}
@@ -625,7 +647,7 @@ function AddUserDialog({ onChanged, supersCount }: { onChanged: () => void; supe
               {isScopedRole(role) && (
               <div className="space-y-1">
                 <Label className="text-xs">Salesmen data access</Label>
-                <p className="text-[10px] text-muted-foreground">
+                <p className="text-[0.625rem] text-muted-foreground">
                   This user will only see data of the selected salesmen.
                 </p>
                 <SalesmenChecklist salesmen={salesmenList} value={linkedSalesmen} onChange={setLinkedSalesmen} />
@@ -736,7 +758,7 @@ function SalesmenChecklist({
         <span className="text-xs font-semibold">Registered salesmen</span>
         <button
           type="button"
-          className="text-[10px] underline text-muted-foreground"
+          className="text-[0.625rem] underline text-muted-foreground"
           onClick={() => onChange(value.length === salesmen.length ? [] : salesmen.map((s) => s.id))}
         >
           toggle all
@@ -757,7 +779,7 @@ function LevelOptions({ profiles, superLimitReached = false }: { profiles: Acces
   return (
     <>
       <SelectGroup>
-        <SelectLabel className="text-[10px] uppercase tracking-wide text-muted-foreground">Built-in levels</SelectLabel>
+        <SelectLabel className="text-[0.625rem] uppercase tracking-wide text-muted-foreground">Built-in levels</SelectLabel>
         {ROLES.map((r) => (
           <SelectItem key={r} value={`role:${r}`} disabled={r === "Super Admin" && superLimitReached}>
             {r}{r === "Super Admin" && superLimitReached ? " (limit reached)" : ""}
@@ -766,7 +788,7 @@ function LevelOptions({ profiles, superLimitReached = false }: { profiles: Acces
       </SelectGroup>
       {profiles.length > 0 && (
         <SelectGroup>
-          <SelectLabel className="text-[10px] uppercase tracking-wide text-muted-foreground">Custom profiles</SelectLabel>
+          <SelectLabel className="text-[0.625rem] uppercase tracking-wide text-muted-foreground">Custom profiles</SelectLabel>
           {[...profiles].sort((a, b) => a.name.localeCompare(b.name)).map((p) => (
             <SelectItem key={p.id} value={`profile:${p.id}`}>{p.name}</SelectItem>
           ))}
@@ -858,7 +880,7 @@ function ProfilesDialog({ onChanged }: { onChanged: () => void }) {
                     <li key={p.id} className="flex items-center justify-between gap-2 px-3 py-2">
                       <div className="min-w-0">
                         <div className="truncate text-sm font-medium">{p.name}</div>
-                        <div className="truncate text-[11px] text-muted-foreground">
+                        <div className="truncate text-[0.6875rem] text-muted-foreground">
                           {p.baseRole} data scope · {p.permissions.length} permissions · {using} user{using === 1 ? "" : "s"}
                           {p.description ? ` · ${p.description}` : ""}
                         </div>
@@ -907,19 +929,19 @@ function ProfilesDialog({ onChanged }: { onChanged: () => void }) {
               </Select>
             </Row>
             <div className="flex flex-wrap items-center gap-1.5">
-              <span className="text-[11px] text-muted-foreground">Start from</span>
+              <span className="text-[0.6875rem] text-muted-foreground">Start from</span>
               {PROFILE_BASE_ROLES.map((r) => (
-                <Button key={r} type="button" size="sm" variant="outline" className="h-7 text-[11px]" onClick={() => setDraft({ ...draft, permissions: ROLE_DEFAULTS[r] })}>
+                <Button key={r} type="button" size="sm" variant="outline" className="h-7 text-[0.6875rem]" onClick={() => setDraft({ ...draft, permissions: ROLE_DEFAULTS[r] })}>
                   {r} defaults
                 </Button>
               ))}
-              <Button type="button" size="sm" variant="outline" className="h-7 text-[11px]" onClick={() => setDraft({ ...draft, permissions: [] })}>
+              <Button type="button" size="sm" variant="outline" className="h-7 text-[0.6875rem]" onClick={() => setDraft({ ...draft, permissions: [] })}>
                 Nothing
               </Button>
             </div>
             <PermissionChecklist value={draft.permissions} onChange={(permissions) => setDraft({ ...draft, permissions })} />
             {draft.id && usersOnProfile(draft.id).length > 0 && (
-              <p className="text-[11px] text-muted-foreground">
+              <p className="text-[0.6875rem] text-muted-foreground">
                 Saving updates the {usersOnProfile(draft.id).length} user{usersOnProfile(draft.id).length === 1 ? "" : "s"} on this profile straight away.
               </p>
             )}
@@ -951,7 +973,7 @@ function PermissionChecklist({ value, onChange }: { value: string[]; onChange: (
             </span>
             <button
               type="button"
-              className="text-[10px] underline text-muted-foreground"
+              className="text-[0.625rem] underline text-muted-foreground"
               onClick={() => {
                 const ids = group.items.map((i) => i.id);
                 const allOn = ids.every((i) => value.includes(i));
@@ -990,7 +1012,7 @@ function PermissionChecklistByGroup({ value }: { value: string[] }) {
             {PERMISSION_CATALOG.map((g) => <SelectItem key={g.id} value={g.id} className="text-xs">{g.label}</SelectItem>)}
           </SelectContent>
         </Select>
-        <Badge variant="secondary" className="text-[10px] shrink-0">{onCount}/{group.items.length}</Badge>
+        <Badge variant="secondary" className="text-[0.625rem] shrink-0">{onCount}/{group.items.length}</Badge>
       </div>
       <div className="space-y-1">
         {group.items.map((item) => (
@@ -1122,7 +1144,7 @@ function TransferDataDialog({ user, users, onChanged }: { user: AppUser; users: 
             </Select>
           </Row>
           <RangeFields range={range} onChange={setRange} />
-          <p className="text-[11px] text-muted-foreground">
+          <p className="text-[0.6875rem] text-muted-foreground">
             Leave dates blank for all data. In range: {counts.visits} visits · {counts.retailers} retailers.
           </p>
         </div>
@@ -1230,7 +1252,7 @@ function DeleteUserDialog({
 
             {keepData && (
               <div className="space-y-3 rounded-lg border p-2">
-                <p className="text-[11px] text-muted-foreground">Access or export the data before the account goes:</p>
+                <p className="text-[0.6875rem] text-muted-foreground">Access or export the data before the account goes:</p>
                 <div className="flex gap-2">
                   <Button size="sm" variant="outline" className="flex-1 text-xs" onClick={() => exportUserDataCsv(label, user.id)}>
                     <Download className="w-3.5 h-3.5 mr-1" /> CSV
@@ -1252,7 +1274,7 @@ function DeleteUserDialog({
             )}
 
             {!keepData && (
-              <p className="text-[11px] text-destructive">
+              <p className="text-[0.6875rem] text-destructive">
                 All visits and retailers created by this user will be permanently removed.
               </p>
             )}

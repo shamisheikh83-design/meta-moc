@@ -1,6 +1,6 @@
-// Access level control for OptiVisit (local, device-side)
+// User Management (access levels) for OptiVisit (local, device-side)
 
-import { hashPin, uid } from "./optivisit-store";
+import { endSession, getSessionInfo, hashPin, uid } from "./optivisit-store";
 
 export const ROLES = ["Super Admin", "Admin", "Agent", "Member", "Guest"] as const;
 export type Role = (typeof ROLES)[number];
@@ -93,9 +93,9 @@ export const PERMISSION_CATALOG: PermissionGroup[] = [
     label: "Settings tab",
     items: [
       { id: "tab.settings", label: "Open the Settings tab (always available)" },
-      { id: "module.access", label: "Access level control", where: "Access level control" },
-      { id: "setting.users", label: "Create and manage users", where: "Access level control" },
-      { id: "setting.roles", label: "Change access levels and custom profiles", where: "Access level control" },
+      { id: "module.access", label: "User Management", where: "User Management" },
+      { id: "setting.users", label: "Create and manage users", where: "User Management" },
+      { id: "setting.roles", label: "Change access levels and custom profiles", where: "User Management" },
       { id: "setting.theme", label: "Color theme and icons", where: "Appearance" },
       { id: "setting.recentVisits", label: "Recent visits window (days / quantity)", where: "Recent visits window" },
       { id: "setting.pin", label: "Change PIN", where: "Security" },
@@ -154,10 +154,12 @@ export type AppUser = {
   /** For Agent / Member / Guest: which salesmen's data this user may see. Empty = none restricted set chosen. */
   salesmanIds?: string[];
   /**
-   * Whether this user may open the Access Level Control view-only panel (their own
+   * Whether this user may open the User Management view-only panel (their own
    * permission browser). Super Users always can. Missing = enabled (previous behavior).
    */
   accessViewOnly?: boolean;
+  /** Admins only: may see who is signed in. Super Users always can. Missing = enabled. */
+  seeOnlineUsers?: boolean;
   /** Custom access level profile this user follows. Cleared when their access is edited by hand. */
   profileId?: string;
   createdAt: string;
@@ -169,7 +171,7 @@ export type AppUser = {
 
 export type AccessUserSortMode = "role" | "name" | "manual";
 
-/** Sorts the Access Level Control user list without changing the saved user records. */
+/** Sorts the User Management user list without changing the saved user records. */
 export function sortAccessUsers(
   users: AppUser[],
   mode: AccessUserSortMode,
@@ -476,6 +478,36 @@ export function setAccessViewOnly(userId: string, enabled: boolean) {
   accessStore.setUsers(
     accessStore.getUsers().map((u) => (u.id === userId ? { ...u, accessViewOnly: enabled } : u))
   );
+}
+
+/** Who is signed in: Super Users always, Admins unless a Super User turned it off, nobody else. */
+export function canSeeOnlineUsers(user: AppUser | null): boolean {
+  if (user?.role === "Super Admin") return true;
+  return user?.role === "Admin" && user.seeOnlineUsers !== false;
+}
+
+/** Super User toggle: whether an Admin may see who is signed in. */
+export function setSeeOnlineUsers(userId: string, enabled: boolean) {
+  accessStore.setUsers(
+    accessStore.getUsers().map((u) => (u.id === userId ? { ...u, seeOnlineUsers: enabled } : u))
+  );
+}
+
+/**
+ * The signed-in user is remembered per browser tab, but "keep me logged in" outlives the tab.
+ * Call once at app start to bring them back together. Returns whether the app may stay unlocked.
+ */
+export function restoreSignedInUser(): boolean {
+  const session = getSessionInfo();
+  if (!session) return false;
+  const users = accessStore.getUsers();
+  if (!session.userId || users.length === 0 || accessStore.getCurrentUserId()) return true;
+  if (!users.some((u) => u.id === session.userId)) {
+    endSession(); // the account was deleted
+    return false;
+  }
+  accessStore.setCurrentUserId(session.userId);
+  return true;
 }
 
 export function deleteUser(userId: string): { ok: true } | { ok: false; error: string } {

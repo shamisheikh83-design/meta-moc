@@ -2,7 +2,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { PinGate } from "@/components/optivisit/PinGate";
 import { OptiVisitApp } from "@/components/optivisit/App";
-import { store } from "@/lib/optivisit-store";
+import { restoreSignedInUser } from "@/lib/optivisit-access";
 import { startSync, SYNC_EVENT } from "@/lib/optivisit-sync";
 import { registerServiceWorker } from "@/lib/pwa";
 import { Toaster } from "@/components/ui/sonner";
@@ -29,7 +29,7 @@ function Index() {
   useEffect(() => {
     const stop = startSync();
     registerServiceWorker();
-    setUnlocked(store.getSession());
+    setUnlocked(restoreSignedInUser());
     setReady(true);
 
     const onSync = () => setSyncTick((t) => t + 1);

@@ -48,6 +48,8 @@ export type Visit = {
   retailerId: string;
   salesman: string;
   purpose: string;
+  /** City for this specific visit — defaults from the retailer's city but can be overridden. */
+  city?: string;
   /** Area for this specific visit — defaults from the retailer's area but can be overridden. */
   area?: string;
   visitStatus: VisitStatus;
@@ -288,6 +290,14 @@ export function getSessionInfo(): SessionInfo | null {
     endSession();
     return null;
   }
+}
+
+/** Keep the saved session in step when someone else signs in from inside the app. */
+export function setSessionUser(userId: string) {
+  const info = getSessionInfo();
+  if (!info) return;
+  const storage = info.persistent ? localStorage : sessionStorage;
+  storage.setItem(K_SESSION, JSON.stringify({ ...info, userId }));
 }
 
 export function endSession() {

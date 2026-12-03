@@ -13,12 +13,15 @@ import { store, uid, hashPin, VISIT_STATUSES, OUTCOMES, VISIT_PURPOSES, SHOP_CAT
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { THEME_PALETTE, THEME_PRESETS, NO_FILL, getTheme, setTheme, applyTheme, defaultTheme, type AppTheme, ICON_PACKS, DEFAULT_ICON_PACK, getIconPack, type IconPack } from "@/lib/optivisit-theme";
 import { Switch } from "@/components/ui/switch";
-import { startPresence, getPresenceCount, PRESENCE_EVENT } from "@/lib/optivisit-presence";
+import { APP_FONTS, APP_VIEWS, TEXT_SIZES, applyDisplay, defaultDisplay, getDisplay, setDisplay, type DisplayPrefs } from "@/lib/optivisit-display";
+import { startPresence } from "@/lib/optivisit-presence";
 
-import { Eye, LayoutDashboard, ClipboardList, BarChart3, Store, Settings as SettingsIcon, Plus, Trash2, LogOut, MapPin, Phone, User, Users, Calendar as CalendarIcon, Check, X, Pencil, Upload, ChevronDown, Search, ArrowUpDown, TrendingUp, TrendingDown, Minus, Target, Lock, AlertTriangle, Clock, AlertCircle, RotateCcw, Package, ChevronsUpDown, Building2, Map as MapIcon, ThumbsUp, Repeat2, CalendarDays, Download, Sparkles, ListChecks, SlidersHorizontal, ArrowLeftRight } from "lucide-react";
+import { LayoutDashboard, ClipboardList, BarChart3, Store, Settings as SettingsIcon, Plus, Trash2, LogOut, MapPin, Phone, User, Users, Calendar as CalendarIcon, Check, X, Pencil, Upload, ChevronDown, Search, ArrowUpDown, TrendingUp, TrendingDown, Minus, Target, Lock, AlertTriangle, Clock, AlertCircle, RotateCcw, Package, ChevronsUpDown, Building2, ThumbsUp, Repeat2, CalendarDays, Download, Sparkles, ListChecks, SlidersHorizontal, ArrowLeftRight } from "lucide-react";
 import { toast } from "sonner";
 import { AccessControl } from "./AccessControl";
-import { accessStore, can, scopedSalesmanIds, isScopedRole, matchSuperUserPin, type AppUser } from "@/lib/optivisit-access";
+import { OnlineUsers } from "./OnlineUsers";
+import { SystemMonitor } from "./SystemMonitor";
+import { accessStore, can, scopedSalesmanIds, isScopedRole, matchSuperUserPin, canSeeOnlineUsers, type AppUser } from "@/lib/optivisit-access";
 import { addDaysToDateKey, addMonthsToMonthKey, appDateKey, appDayStartMs, appHour, appMonthKey, appTimestampOnDate, formatAppDate, formatAppDateTime, formatAppTime, localDateFromKey } from "@/lib/app-time";
 import { countVisitsByRetailer, isVisitInDateRange, lastVisitByRetailer, PLANNER_END_YEAR, PLANNER_START_YEAR, summarizeCoverage, visitCountBucket, visitRangeForPreset, VISIT_COUNT_BUCKETS, type VisitCountBucket, type VisitRangePreset } from "@/lib/visit-counts";
 
@@ -35,13 +38,13 @@ export function OptiVisitApp({ onLock }: { onLock: () => void }) {
   const [visitsSelectionByUser, setVisitsSelectionByUser] = useState<Record<string, string[]>>({});
   const visitFilterUserKey = currentUser?.id ?? "owner";
   const [accessVersion, setAccessVersion] = useState(0);
-  const [presenceCount, setPresenceCount] = useState(1);
 
   const loadUser = () => {
     const id = accessStore.getCurrentUserId();
     const user = id ? (accessStore.getUsers().find((u) => u.id === id) ?? null) : null;
     setCurrentUser(user);
     applyTheme(getTheme(id));
+    applyDisplay(getDisplay(id));
     setAccessVersion((v) => v + 1);
   };
 
@@ -53,16 +56,10 @@ export function OptiVisitApp({ onLock }: { onLock: () => void }) {
     loadUser();
   }, []);
 
+  // Everyone signed in is announced, whether or not they may see the list themselves.
   useEffect(() => {
-    if (!currentUser) { setPresenceCount(1); return; }
-    const stop = startPresence(currentUser.id, currentUser.name);
-    const onPresence = () => setPresenceCount(Math.max(1, getPresenceCount()));
-    window.addEventListener(PRESENCE_EVENT, onPresence);
-    onPresence();
-    return () => {
-      window.removeEventListener(PRESENCE_EVENT, onPresence);
-      stop();
-    };
+    if (!currentUser) return;
+    return startPresence(currentUser.id, currentUser.name);
   }, [currentUser?.id, currentUser?.name]);
 
   const allowed = (p: string) => can(currentUser, p);
@@ -113,14 +110,23 @@ export function OptiVisitApp({ onLock }: { onLock: () => void }) {
     <div className="min-h-screen bg-background pb-[calc(5.5rem+env(safe-area-inset-bottom))] md:pb-8">
       <Tabs value={tab} onValueChange={(v) => setTab(v as Tab)}>
         <header className="sticky top-0 z-20 ov-toolbar shadow-sm">
-          <div className="max-w-6xl mx-auto px-3 sm:px-4 h-14 md:h-16 grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3 md:flex md:justify-between">
+          <div className="max-w-6xl mx-auto px-3 sm:px-4 h-14 md:h-16 grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2 sm:gap-3 md:flex md:justify-between">
             <div className="flex min-w-0 items-center gap-2">
-              <div className="w-9 h-9 rounded-xl bg-white/15 ring-1 ring-white/25 flex items-center justify-center">
-                <Eye className="w-4.5 h-4.5" />
-              </div>
+              {/* The app's own icon (gold glasses frame), same as the installed app. */}
+              <img src="/icons/icon-192.png" alt="" width={36} height={36} className="h-9 w-9 shrink-0 rounded-[10px] ring-1 ring-white/40" />
               <div className="min-w-0">
                 <div className="truncate text-sm md:text-base font-semibold leading-none">Meta Opti Connect</div>
-                <div className="text-[10px] opacity-80 mt-0.5 capitalize">{tab === "retailers" ? "team" : tab}</div>
+                <div className="mt-0.5 flex min-w-0 items-center gap-1 text-[0.625rem] opacity-80">
+                  <span className="shrink-0 capitalize">{tab === "retailers" ? "team" : tab}</span>
+                  {/* Phones have no room beside the buttons, so the name sits under the app name. */}
+                  {currentUser?.name && (
+                    <span className="flex min-w-0 items-center gap-0.5 sm:hidden">
+                      <span aria-hidden>·</span>
+                      <User className="h-2.5 w-2.5 shrink-0" />
+                      <span className="truncate font-semibold">{currentUser.name}</span>
+                    </span>
+                  )}
+                </div>
               </div>
             </div>
 
@@ -134,24 +140,18 @@ export function OptiVisitApp({ onLock }: { onLock: () => void }) {
               <TopTab value="settings" icon={<SettingsIcon className="w-4 h-4" />} label="Settings" />
             </TabsList>
 
-            <div className="flex items-center gap-1.5 sm:gap-2">
+            <div className="flex items-center gap-1 sm:gap-2">
               {currentUser?.name && (
                 <div className="hidden sm:flex items-center gap-1.5 max-w-[140px] text-xs font-medium text-current/90">
                   <User className="w-3.5 h-3.5 shrink-0 opacity-80" />
                   <span className="truncate">{currentUser.name}</span>
                 </div>
               )}
-              <div
-                className="flex items-center gap-1 rounded-full bg-white/15 px-2 py-1 text-[11px] font-medium text-current"
-                title={`${presenceCount} user${presenceCount === 1 ? "" : "s"} currently signed in`}
-              >
-                <Eye className="w-3.5 h-3.5" />
-                {presenceCount}
-              </div>
+              {currentUser && canSeeOnlineUsers(currentUser) && <OnlineUsers currentUser={currentUser} />}
               <Button
                 variant="ghost"
                 size="sm"
-                className="text-current hover:bg-white/15"
+                className="px-2 sm:px-3 text-current hover:bg-white/15"
                 onClick={() => { store.setSession(false); accessStore.setCurrentUserId(null); onLock(); }}
               >
                 <LogOut className="w-4 h-4" />
@@ -241,7 +241,7 @@ function TopTab({ value, icon, label }: { value: string; icon: React.ReactNode; 
       className="flex items-center gap-1.5 h-8 px-3 rounded-full text-xs font-bold text-[color:var(--ov-toolbar-foreground)] opacity-75 data-[state=active]:opacity-100 data-[state=active]:bg-card data-[state=active]:text-foreground data-[state=active]:shadow-sm"
     >
       {icon}
-      <span>{label}</span>
+      <span className="sr-only lg:not-sr-only">{label}</span>
     </TabsTrigger>
   );
 }
@@ -250,10 +250,10 @@ function NavTab({ value, icon, label }: { value: string; icon: React.ReactNode; 
   return (
     <TabsTrigger
       value={value}
-      className="relative flex min-w-0 flex-col items-center justify-center gap-1 h-full rounded-none data-[state=active]:bg-accent/60 data-[state=active]:text-primary data-[state=active]:shadow-none text-muted-foreground after:absolute after:top-0 after:h-0.5 after:w-8 after:rounded-full after:bg-transparent data-[state=active]:after:bg-primary"
+      className="relative flex min-w-0 flex-col items-center justify-center gap-1 h-full px-0 rounded-none data-[state=active]:bg-accent/60 data-[state=active]:text-primary data-[state=active]:shadow-none text-muted-foreground after:absolute after:top-0 after:h-0.5 after:w-8 after:rounded-full after:bg-transparent data-[state=active]:after:bg-primary"
     >
       {icon}
-      <span className="max-w-full truncate px-0.5 text-[10px] font-bold">{label}</span>
+      <span className="max-w-full truncate text-[10px] font-bold">{label}</span>
     </TabsTrigger>
   );
 }
@@ -337,8 +337,8 @@ function Dashboard({
   const citiesFor = (list: Visit[]) => {
     const set = new Set<string>();
     list.forEach((v) => {
-      const r = retailerById.get(v.retailerId);
-      if (r?.city?.trim()) set.add(normalizeCity(r.city));
+      const city = visitCity(v, retailerById.get(v.retailerId));
+      if (city) set.add(city);
     });
     return set.size;
   };
@@ -369,26 +369,56 @@ function Dashboard({
   const cardPrefKey = `ov_dash_cards_${currentUser?.id ?? "owner"}`;
   const [pickMode, setPickMode] = useState(false);
   const [pickedCards, setPickedCards] = useState<string[] | null>(null);
+  const [cardOrder, setCardOrder] = useState<string[]>([]);
   useEffect(() => {
     try {
       const raw = localStorage.getItem(cardPrefKey);
-      const saved = raw ? (JSON.parse(raw) as { on?: boolean; ids?: string[] }) : null;
+      const saved = raw ? (JSON.parse(raw) as { on?: boolean; ids?: string[]; order?: string[]; v?: number }) : null;
+      let ids = Array.isArray(saved?.ids) ? saved.ids : null;
+      // Choices saved before Cities and Areas were merged and the period card was added.
+      if (ids && saved?.v !== 2) {
+        if (ids.includes("cities") || ids.includes("areas")) {
+          ids = [...ids.filter((id) => id !== "cities" && id !== "areas"), "cities-areas"];
+        }
+        ids = [...ids, "period-visits"];
+      }
       setPickMode(!!saved?.on);
-      setPickedCards(Array.isArray(saved?.ids) ? saved.ids : null);
+      setPickedCards(ids);
+      setCardOrder(Array.isArray(saved?.order) ? saved.order : []);
     } catch {
       setPickMode(false);
       setPickedCards(null);
+      setCardOrder([]);
     }
   }, [cardPrefKey]);
-  const savePickPref = (on: boolean, ids: string[] | null) => {
+  const savePickPref = (on: boolean, ids: string[] | null, order: string[] = cardOrder) => {
     setPickMode(on);
     setPickedCards(ids);
+    setCardOrder(order);
     try {
-      localStorage.setItem(cardPrefKey, JSON.stringify({ on, ids }));
+      localStorage.setItem(cardPrefKey, JSON.stringify({ on, ids, order, v: 2 }));
     } catch {
       /* preference just won't persist */
     }
   };
+
+  const chartViews = useChartViews();
+  const range = useReportRange();
+  const salesmanFilter = useSalesmanFilter();
+  // Ignore saved names of salesmen that no longer exist so they can't silently empty the reports.
+  const activeSalesmen = salesmanFilter.selected.filter((n) => salesmen.some((s) => s.name === n));
+
+  // Visits inside the From / To dates (and salesmen) picked in Adjust View.
+  const periodVisits = visits.filter(
+    (v) => isVisitInDateRange(v, range.from, range.to) && (activeSalesmen.length === 0 || activeSalesmen.includes(v.salesman))
+  );
+  const periodDate = (key: string) =>
+    formatAppDate(new Date(appDayStartMs(key)), {
+      day: "numeric",
+      month: "short",
+      ...(range.from.slice(0, 4) !== range.to.slice(0, 4) ? { year: "2-digit" as const } : {}),
+    });
+  const periodText = `${periodDate(range.from)} – ${periodDate(range.to)}`;
 
   const dashboardCards: { id: string; label: string; el: React.ReactNode }[] = [
     { id: "visits-today", label: "Visits today", el: (
@@ -421,22 +451,23 @@ function Dashboard({
               onClick={() => setDrill({ title: "Visits this month", kind: "visits", visits: visitsMonth })}
             />
     ) },
-    { id: "cities", label: "Cities", el: (
+    // Only users who can set the From / To dates get the card that depends on them.
+    ...(allowed("module.reports") ? [{ id: "period-visits", label: "Selected period", el: (
               <StatCard
-              label="Cities"
-              value={citiesMonth}
-              icon={<Building2 />}
-              trend={trendOf(citiesMonth, citiesLastMonth)}
-              trendCaption="vs last month"
+              label="Selected period"
+              value={periodVisits.length}
+              icon={<CalendarDays />}
+              caption={activeSalesmen.length ? `${periodText} · ${activeSalesmen.length} salesm${activeSalesmen.length === 1 ? "an" : "en"}` : periodText}
+              onClick={() => setDrill({ title: `Visits ${periodText}`, kind: "visits", visits: periodVisits })}
             />
-    ) },
-    { id: "areas", label: "Areas", el: (
+    ) }] : []),
+    { id: "cities-areas", label: "Cities / Areas", el: (
               <StatCard
-              label="Areas"
-              value={areasMonth}
-              icon={<MapIcon />}
-              trend={trendOf(areasMonth, areasLastMonth)}
-              trendCaption="vs last month"
+              label="Cities / Areas"
+              value={`${citiesMonth} / ${areasMonth}`}
+              icon={<Building2 />}
+              trend={[trendOf(citiesMonth, citiesLastMonth), trendOf(areasMonth, areasLastMonth)]}
+              trendCaption="Cities / Areas vs last month"
             />
     ) },
     { id: "retailers", label: "Retailers", el: (
@@ -512,16 +543,16 @@ function Dashboard({
     ) },
   ];
 
-  const chartViews = useChartViews();
-  const range = useReportRange();
-  const salesmanFilter = useSalesmanFilter();
-  // Ignore saved names of salesmen that no longer exist so they can't silently empty the reports.
-  const activeSalesmen = salesmanFilter.selected.filter((n) => salesmen.some((s) => s.name === n));
   const [adjustOpen, setAdjustOpen] = useState(false);
 
   const allCardIds = dashboardCards.map((c) => c.id);
   const pickedIds = (pickedCards ?? allCardIds).filter((id) => allCardIds.includes(id));
-  const shownCards = pickMode ? dashboardCards.filter((c) => pickedIds.includes(c.id)) : dashboardCards;
+  // The saved positions first; cards added since then follow in their usual order.
+  const orderedCards = [
+    ...cardOrder.flatMap((id) => dashboardCards.filter((c) => c.id === id)),
+    ...dashboardCards.filter((c) => !cardOrder.includes(c.id)),
+  ];
+  const shownCards = pickMode ? orderedCards.filter((c) => pickedIds.includes(c.id)) : orderedCards;
   const togglePicked = (id: string) =>
     savePickPref(true, pickedIds.includes(id) ? pickedIds.filter((x) => x !== id) : [...pickedIds, id]);
 
@@ -545,7 +576,8 @@ function Dashboard({
 
       {adjustOpen && (
         <AdjustViewPanel
-          cards={dashboardCards.map((c) => ({ id: c.id, label: c.label }))}
+          cards={orderedCards.map((c) => ({ id: c.id, label: c.label }))}
+          onReorder={(order) => savePickPref(pickMode, pickedCards, order)}
           pickMode={pickMode}
           pickedIds={pickedIds}
           onPickMode={(on) => savePickPref(on, pickedCards)}
@@ -562,7 +594,7 @@ function Dashboard({
           onDone={() => setAdjustOpen(false)}
         />
       )}
-      <div className="grid grid-cols-3 gap-2 sm:gap-3">
+      <div className="grid grid-cols-4 gap-1.5 sm:gap-3">
         {shownCards.map((c) => (
           <Fragment key={c.id}>{c.el}</Fragment>
         ))}
@@ -595,10 +627,10 @@ function Dashboard({
                         <div className="flex items-start justify-between gap-2">
                           <div className="min-w-0">
                             <div className="text-sm font-medium truncate">{r?.name ?? "Unknown retailer"}</div>
-                            <div className="text-[11px] text-muted-foreground">
+                            <div className="text-[0.6875rem] text-muted-foreground">
                               {formatAppDateTime(v.date)} · {v.salesman || "—"}
                             </div>
-                            {v.purpose && <div className="text-[11px] mt-0.5">{v.purpose}</div>}
+                            {v.purpose && <div className="text-[0.6875rem] mt-0.5">{v.purpose}</div>}
                           </div>
                           <OutcomeBadge outcome={v.outcome} />
                         </div>
@@ -614,7 +646,7 @@ function Dashboard({
                 {[...(drill?.retailers ?? [])].sort((a, b) => a.name.localeCompare(b.name)).map((r) => (
                   <li key={r.id} className="py-2.5">
                     <div className="text-sm font-medium truncate">{r.name}</div>
-                    <div className="text-[11px] text-muted-foreground truncate">
+                    <div className="text-[0.6875rem] text-muted-foreground truncate">
                       {[r.owner, r.city, r.phone].filter(Boolean).join(" · ") || "—"}
                     </div>
                   </li>
@@ -627,6 +659,12 @@ function Dashboard({
     </div>
   );
 }
+
+/** One line per visit on desktop; three short lines on a phone. */
+const RECENT_ROW =
+  "grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-0.5 lg:grid-cols-[minmax(0,1.5fr)_minmax(0,1.5fr)_6.5rem_minmax(0,1fr)_minmax(0,1fr)_9.5rem]";
+
+const RECENT_SALESMEN_KEY = "ov_recent_salesmen";
 
 function RecentVisitsSection({
   visits,
@@ -650,8 +688,31 @@ function RecentVisitsSection({
       .slice(0, limit);
   }, [visits, days, limit]);
 
-  const shown = windowed.slice(0, visibleCount);
-  const canLoadMore = visibleCount < windowed.length;
+  // Offer only the salesmen who actually have visits in this list.
+  const nameOf = (v: Visit) => v.salesman || "Unassigned";
+  const names = Array.from(new Set(windowed.map(nameOf))).sort((a, b) => a.localeCompare(b));
+  const [picked, setPicked] = useState<string[]>(() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem(RECENT_SALESMEN_KEY) || "[]") as unknown;
+      return Array.isArray(saved) ? saved.filter((n): n is string => typeof n === "string") : [];
+    } catch {
+      return [];
+    }
+  });
+  const activeNames = picked.filter((n) => names.includes(n));
+  const choose = (next: string[]) => {
+    setPicked(next);
+    setVisibleCount(10);
+    try {
+      localStorage.setItem(RECENT_SALESMEN_KEY, JSON.stringify(next));
+    } catch {
+      /* the choice just won't be remembered */
+    }
+  };
+  const filtered = activeNames.length ? windowed.filter((v) => activeNames.includes(nameOf(v))) : windowed;
+
+  const shown = filtered.slice(0, visibleCount);
+  const canLoadMore = visibleCount < filtered.length;
 
   return (
     <div className="bg-card rounded-2xl border overflow-hidden">
@@ -662,41 +723,89 @@ function RecentVisitsSection({
       >
         <div>
           <h3 className="font-semibold text-sm">Recent visits</h3>
-          <p className="text-[10px] text-muted-foreground mt-0.5">
+          <p className="text-[0.625rem] text-muted-foreground mt-0.5">
             Last {days} day{days === 1 ? "" : "s"} · up to {limit}
           </p>
         </div>
         <div className="flex items-center gap-2">
-          <Badge variant="secondary">{windowed.length}</Badge>
+          <Badge variant="secondary">{filtered.length}</Badge>
           <ChevronsUpDown className="w-4 h-4 shrink-0 text-muted-foreground" />
         </div>
       </button>
       {open && (
         <div className="px-3 sm:px-4 pb-3 sm:pb-4 -mt-1">
+          {names.length > 0 && (
+            <div className="mb-2 flex flex-wrap items-center gap-x-2 gap-y-1">
+              <Popover>
+                <PopoverTrigger asChild>
+                  <button type="button" className="inline-flex min-h-9 max-w-full items-center gap-1.5 rounded-full border bg-background px-3 text-xs font-medium hover:bg-muted">
+                    <Users className="h-3.5 w-3.5 shrink-0" />
+                    <span className="truncate">
+                      Select Salesmen: {activeNames.length === 0 ? "All" : activeNames.length === 1 ? activeNames[0] : `${activeNames.length} selected`}
+                    </span>
+                    <ChevronDown className="h-3.5 w-3.5 shrink-0" />
+                  </button>
+                </PopoverTrigger>
+                <PopoverContent align="start" className="w-60 p-2">
+                  <ul className="max-h-60 overflow-y-auto">
+                    {names.map((name) => (
+                      <li key={name}>
+                        <label className="flex cursor-pointer items-center gap-2 rounded-md px-1.5 py-1.5 text-sm hover:bg-muted">
+                          <Checkbox
+                            checked={activeNames.includes(name)}
+                            onCheckedChange={() => choose(activeNames.includes(name) ? activeNames.filter((n) => n !== name) : [...activeNames, name])}
+                          />
+                          <span className="min-w-0 flex-1 truncate">{name}</span>
+                          <span className="text-[0.6875rem] tabular-nums text-muted-foreground">{windowed.filter((v) => nameOf(v) === name).length}</span>
+                        </label>
+                      </li>
+                    ))}
+                  </ul>
+                  <Button size="sm" variant="ghost" className="mt-1 h-7 w-full text-xs" disabled={activeNames.length === 0} onClick={() => choose([])}>
+                    Show all
+                  </Button>
+                </PopoverContent>
+              </Popover>
+              <span className="text-[0.625rem] text-muted-foreground">Only salesmen with visits in this list.</span>
+            </div>
+          )}
           {shown.length === 0 ? (
             <EmptyHint text="No visits logged in this window yet." />
           ) : (
             <>
+              <div className={`${RECENT_ROW} hidden border-b py-1.5 text-[0.6875rem] font-medium text-muted-foreground lg:grid`}>
+                <span>Shop</span>
+                <span>City · Area</span>
+                <span>Date</span>
+                <span>Salesman</span>
+                <span>Purpose</span>
+                <span>Outcome</span>
+              </div>
               <ul className="divide-y">
                 {shown.map((v) => {
                   const r = retailers.find((x) => x.id === v.retailerId);
                   return (
-                    <li key={v.id} className="py-3 flex items-start justify-between gap-3">
-                      <div className="min-w-0">
-                        <div className="text-sm font-medium truncate">{r?.name ?? "Unknown retailer"}</div>
-                        <div className="text-xs text-muted-foreground">
-                          {formatAppDate(v.date)} · {v.salesman || "Unassigned"} · {v.purpose || "Visit"}
-                        </div>
+                    <li key={v.id} className={`${RECENT_ROW} py-2.5`}>
+                      <div className="order-1 truncate text-sm font-medium">{r?.name ?? "Unknown retailer"}</div>
+                      <span className="order-2 justify-self-end lg:order-6 lg:justify-self-start">
+                        <OutcomeBadge outcome={v.outcome} />
+                      </span>
+                      <PlaceText city={visitCity(v, r)} area={visitArea(v, r)} className="order-3 col-span-2 lg:order-2 lg:col-span-1" />
+                      <div className="order-4 col-span-2 flex min-w-0 items-center gap-1.5 text-[0.6875rem] text-muted-foreground lg:contents">
+                        <span className="shrink-0 lg:order-3">{formatAppDate(v.date)}</span>
+                        <span className="lg:hidden">·</span>
+                        <span className="truncate lg:order-4">{v.salesman || "Unassigned"}</span>
+                        <span className="lg:hidden">·</span>
+                        <span className="truncate lg:order-5">{v.purpose || "Visit"}</span>
                       </div>
-                      <OutcomeBadge outcome={v.outcome} />
                     </li>
                   );
                 })}
               </ul>
               {canLoadMore && (
                 <div className="pt-3 text-center">
-                  <Button variant="outline" size="sm" onClick={() => setVisibleCount((c) => Math.min(c + 10, windowed.length))}>
-                    Show more ({windowed.length - visibleCount} left)
+                  <Button variant="outline" size="sm" onClick={() => setVisibleCount((c) => Math.min(c + 10, filtered.length))}>
+                    Show more ({filtered.length - visibleCount} left)
                   </Button>
                 </div>
               )}
@@ -735,14 +844,14 @@ function StatCard({
   icon?: React.ReactNode;
   /** Optional accent tint for the icon + value (e.g. "orange" for attention-needed metrics). */
   accent?: "orange";
-  trend?: Trend;
+  /** One trend pill, or several when the card shows several numbers (same order). */
+  trend?: Trend | Trend[];
   trendCaption?: string;
   goodDirection?: "up" | "down";
   caption?: string;
   onClick?: () => void;
 }) {
-  const isGood = trend && trend.direction !== "flat" && trend.direction === goodDirection;
-  const isBad = trend && trend.direction !== "flat" && trend.direction !== goodDirection;
+  const trends = trend ? (Array.isArray(trend) ? trend : [trend]) : [];
   const isOrange = accent === "orange";
   const theme = getTheme(accessStore.getCurrentUserId());
   const iconPack = getIconPack(theme.iconPack);
@@ -769,32 +878,35 @@ function StatCard({
       >
         {value}
       </div>
-      <div className="text-[10px] sm:text-xs leading-tight mt-1 text-muted-foreground line-clamp-2">{label}</div>
-      {trend && (
-        <span
-          className={`inline-flex items-center gap-0.5 rounded-full px-1 sm:px-1.5 py-0.5 text-[8px] sm:text-[10px] font-medium mt-1 sm:mt-1.5 ${
-            trend.direction === "flat"
-              ? "bg-muted text-muted-foreground"
-              : isGood
-                ? "bg-emerald-100 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300"
-                : isBad
-                  ? "bg-rose-100 text-rose-700 dark:bg-rose-950 dark:text-rose-300"
-                  : ""
-          }`}
-          title={trendCaption}
-        >
-          {trend.direction === "up" ? (
-            <TrendingUp className="w-2 h-2 sm:w-3 sm:h-3" />
-          ) : trend.direction === "down" ? (
-            <TrendingDown className="w-2 h-2 sm:w-3 sm:h-3" />
-          ) : (
-            <Minus className="w-2 h-2 sm:w-3 sm:h-3" />
-          )}
-          {trend.label}
+      <div className="text-[0.625rem] sm:text-xs leading-tight mt-1 text-muted-foreground line-clamp-2">{label}</div>
+      {trends.length > 0 && (
+        <span className="mt-1 flex flex-wrap items-center justify-center gap-1 sm:mt-1.5">
+          {trends.map((t, i) => (
+            <span
+              key={i}
+              className={`inline-flex items-center gap-0.5 rounded-full px-1 sm:px-1.5 py-0.5 text-[0.5rem] sm:text-[0.625rem] font-medium ${
+                t.direction === "flat"
+                  ? "bg-muted text-muted-foreground"
+                  : t.direction === goodDirection
+                    ? "bg-emerald-100 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300"
+                    : "bg-rose-100 text-rose-700 dark:bg-rose-950 dark:text-rose-300"
+              }`}
+              title={trendCaption}
+            >
+              {t.direction === "up" ? (
+                <TrendingUp className="w-2 h-2 sm:w-3 sm:h-3" />
+              ) : t.direction === "down" ? (
+                <TrendingDown className="w-2 h-2 sm:w-3 sm:h-3" />
+              ) : (
+                <Minus className="w-2 h-2 sm:w-3 sm:h-3" />
+              )}
+              {t.label}
+            </span>
+          ))}
         </span>
       )}
       {caption && (
-        <div className="text-[8px] sm:text-[10px] leading-tight mt-1 text-muted-foreground/80 line-clamp-2">{caption}</div>
+        <div className="text-[0.5rem] sm:text-[0.625rem] leading-tight mt-1 text-muted-foreground/80 line-clamp-2">{caption}</div>
       )}
     </button>
   );
@@ -820,11 +932,11 @@ const STATUS_COLORS: Record<VisitStatus, string> = {
 };
 
 function OutcomeBadge({ outcome }: { outcome: Outcome }) {
-  return <span className={`text-[10px] px-2 py-1 rounded-full font-medium ${OUTCOME_COLORS[outcome]}`}>{outcome}</span>;
+  return <span className={`text-[0.625rem] px-2 py-1 rounded-full font-medium ${OUTCOME_COLORS[outcome]}`}>{outcome}</span>;
 }
 
 function StatusBadge({ status }: { status: VisitStatus }) {
-  return <span className={`text-[10px] px-2 py-1 rounded-full font-medium ${STATUS_COLORS[status]}`}>{status}</span>;
+  return <span className={`text-[0.625rem] px-2 py-1 rounded-full font-medium ${STATUS_COLORS[status]}`}>{status}</span>;
 }
 
 const CATEGORY_COLORS: Record<ShopCategory, string> = {
@@ -836,7 +948,7 @@ const CATEGORY_COLORS: Record<ShopCategory, string> = {
 
 function CategoryBadge({ category }: { category: ShopCategory }) {
   return (
-    <span className={`text-[10px] px-1.5 py-0.5 rounded-full font-semibold ${CATEGORY_COLORS[category]}`}>
+    <span className={`text-[0.625rem] px-1.5 py-0.5 rounded-full font-semibold ${CATEGORY_COLORS[category]}`}>
       {category}
     </span>
   );
@@ -850,7 +962,7 @@ function EmptyHint({ text }: { text: string }) {
 const VISIT_EXPORT_COLUMNS: { key: string; label: string; get: (v: Visit, r?: Retailer) => string }[] = [
   { key: "date", label: "Date", get: (v) => formatAppDateTime(v.date) },
   { key: "retailer", label: "Retailer", get: (_v, r) => r?.name ?? "" },
-  { key: "city", label: "City", get: (_v, r) => r?.city ?? "" },
+  { key: "city", label: "City", get: (v, r) => v.city || r?.city || "" },
   { key: "area", label: "Area", get: (v, r) => v.area || r?.area || "" },
   { key: "salesman", label: "Salesman", get: (v) => v.salesman ?? "" },
   { key: "purpose", label: "Purpose", get: (v) => v.purpose ?? "" },
@@ -930,7 +1042,7 @@ function ExportCsvDialog({
             <div className="flex items-center justify-between">
               <span className="text-xs font-medium">Date range</span>
               {(from || to) && (
-                <button type="button" className="text-[10px] underline text-muted-foreground" onClick={() => { setFrom(""); setTo(""); }}>
+                <button type="button" className="text-[0.625rem] underline text-muted-foreground" onClick={() => { setFrom(""); setTo(""); }}>
                   Any date
                 </button>
               )}
@@ -939,13 +1051,13 @@ function ExportCsvDialog({
               <Field label="From"><Input type="date" value={from} max={to || undefined} onChange={(e) => setFrom(e.target.value)} /></Field>
               <Field label="To"><Input type="date" value={to} min={from || undefined} onChange={(e) => setTo(e.target.value)} /></Field>
             </div>
-            {badRange && <p className="text-[11px] text-destructive">"From" must be on or before "To".</p>}
+            {badRange && <p className="text-[0.6875rem] text-destructive">"From" must be on or before "To".</p>}
           </div>
           <div className="flex items-center justify-between">
             <p className="text-xs text-muted-foreground">{visits.length} visit{visits.length === 1 ? "" : "s"} will be exported</p>
             <button
               type="button"
-              className="text-[10px] underline text-muted-foreground shrink-0"
+              className="text-[0.625rem] underline text-muted-foreground shrink-0"
               onClick={() => setCols(allSelected ? [] : VISIT_EXPORT_COLUMNS.map((c) => c.key))}
             >
               {allSelected ? "Deselect all" : "Select all"}
@@ -1036,7 +1148,7 @@ function VisitLog({
     let list = visits.filter((v) => {
       if (!q) return true;
       const r = retailerById.get(v.retailerId);
-      return [nameOf(v), v.salesman, v.purpose, v.notes, v.outcome, v.visitStatus, r?.city, r?.area]
+      return [nameOf(v), v.salesman, v.purpose, v.notes, v.outcome, v.visitStatus, visitCity(v, r), visitArea(v, r)]
         .filter(Boolean)
         .some((s) => String(s).toLowerCase().includes(q));
     });
@@ -1055,8 +1167,7 @@ function VisitLog({
       if (groupBy === "date") return appDateKey(v.date);
       if (groupBy === "salesman") return v.salesman || "Unassigned";
       if (groupBy === "outcome") return v.outcome;
-      const r = retailerById.get(v.retailerId);
-      return r?.city?.trim() ? normalizeCity(r.city) : "Unknown city";
+      return visitCity(v, retailerById.get(v.retailerId)) || "Unknown city";
     };
     const map = new Map<string, Visit[]>();
     sorted.forEach((v) => {
@@ -1148,6 +1259,15 @@ function VisitLog({
         </div>
       ) : (
         <div className="overflow-hidden rounded-xl border bg-card">
+          <div className={`${historyRowGrid(groupBy === "date")} hidden border-b bg-muted/40 px-3 py-1.5 text-[0.6875rem] font-medium text-muted-foreground lg:grid`}>
+            <span>Shop</span>
+            <span>City · Area</span>
+            <span>{groupBy === "date" ? "Time" : "Date"}</span>
+            <span>Salesman</span>
+            <span>Purpose</span>
+            <span>Outcome</span>
+            <span className="justify-self-end">Shop visits</span>
+          </div>
           {groups ? (
             groups.map((g) => {
               const isOpen = !collapsedGroups.includes(g.key);
@@ -1163,7 +1283,7 @@ function VisitLog({
                       <ChevronDown className={`w-3.5 h-3.5 shrink-0 transition-transform ${isOpen ? "" : "-rotate-90"}`} />
                       <span className="truncate text-xs font-semibold">{g.label}</span>
                     </span>
-                    <span className="shrink-0 text-[11px] tabular-nums text-muted-foreground">
+                    <span className="shrink-0 text-[0.6875rem] tabular-nums text-muted-foreground">
                       {g.items.length} visit{g.items.length === 1 ? "" : "s"}
                     </span>
                   </button>
@@ -1178,12 +1298,21 @@ function VisitLog({
       )}
 
       {sorted.length > 0 && (
-        <p className="text-[11px] text-muted-foreground">
+        <p className="text-[0.6875rem] text-muted-foreground">
           {sorted.length} visit{sorted.length === 1 ? "" : "s"} {countPeriodLabel} · the count on each row is that shop's visits {countPeriodLabel}
         </p>
       )}
     </div>
   );
+}
+
+/** Column widths shared by the History header and its rows on desktop. */
+function historyRowGrid(timeOnly?: boolean) {
+  return `grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-0.5 ${
+    timeOnly
+      ? "lg:grid-cols-[minmax(0,1.5fr)_minmax(0,1.5fr)_4.5rem_minmax(0,1fr)_minmax(0,1fr)_9.5rem_7rem]"
+      : "lg:grid-cols-[minmax(0,1.5fr)_minmax(0,1.5fr)_8.5rem_minmax(0,1fr)_minmax(0,1fr)_9.5rem_7rem]"
+  }`;
 }
 
 function VisitRowContent({
@@ -1207,35 +1336,41 @@ function VisitRowContent({
 }) {
   const time = formatAppTime(v.date);
   const when = timeOnly ? time : `${formatAppDate(v.date, { day: "numeric", month: "short", year: "numeric" })}, ${time}`;
-  const meta = [when, v.salesman || "Unassigned", v.purpose, v.area].filter(Boolean).join(" · ");
   return (
-    <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3">
-      <div className="min-w-0">
-        <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-          <span className="truncate text-sm font-medium">{r?.name ?? "Unknown shop"}</span>
-          <OutcomeBadge outcome={v.outcome} />
-          {v.visitStatus !== "Visited" && <StatusBadge status={v.visitStatus} />}
-        </div>
-        <div className="truncate text-[11px] text-muted-foreground">{meta}</div>
-        {v.notes && <div className="mt-0.5 line-clamp-1 text-[11px] text-muted-foreground/80">{v.notes}</div>}
+    <div className={historyRowGrid(timeOnly)}>
+      <div className="order-1 flex min-w-0 items-center gap-1.5">
+        <span className="truncate text-sm font-medium">{r?.name ?? "Unknown shop"}</span>
+        {v.visitStatus !== "Visited" && <StatusBadge status={v.visitStatus} />}
       </div>
-      <div className="flex shrink-0 items-center gap-1">
+      <div className="order-2 flex shrink-0 items-center gap-1 justify-self-end lg:order-7">
         {count !== undefined && (
           <span
-            className="inline-flex items-center gap-1 rounded-full border bg-background px-2 py-0.5 text-[11px] tabular-nums text-muted-foreground"
+            className="inline-flex items-center gap-1 rounded-full border bg-background px-2 py-0.5 text-[0.6875rem] tabular-nums text-muted-foreground"
             title={`This shop was visited ${count} time${count === 1 ? "" : "s"} ${countPeriodLabel ?? ""}`.trim()}
           >
             <Repeat2 className="w-3 h-3" />
             <span className="font-semibold text-foreground">{count}</span>
-            <span className="hidden sm:inline">visit{count === 1 ? "" : "s"}{countPeriodLabel ? ` ${countPeriodLabel}` : ""}</span>
+            <span className="hidden sm:inline">visit{count === 1 ? "" : "s"}</span>
           </span>
         )}
         {canDelete && (
-          <Button variant="ghost" size="icon" className="h-9 w-9 shrink-0" onClick={onDelete} aria-label="Delete visit">
+          <Button variant="ghost" size="icon" className="h-8 w-8 shrink-0" onClick={onDelete} aria-label="Delete visit">
             <Trash2 className="w-4 h-4 text-muted-foreground" />
           </Button>
         )}
       </div>
+      <PlaceText city={visitCity(v, r)} area={visitArea(v, r)} className="order-3 col-span-2 lg:order-2 lg:col-span-1" />
+      <div className="order-4 col-span-2 flex min-w-0 items-center gap-1.5 text-[0.6875rem] text-muted-foreground lg:contents">
+        <span className="shrink-0 lg:order-6">
+          <OutcomeBadge outcome={v.outcome} />
+        </span>
+        <span className="shrink-0 lg:order-3">{when}</span>
+        <span className="lg:hidden">·</span>
+        <span className="truncate lg:order-4">{v.salesman || "Unassigned"}</span>
+        <span className="lg:hidden">·</span>
+        <span className="truncate lg:order-5">{v.purpose || "Visit"}</span>
+      </div>
+      {v.notes && <div className="order-8 col-span-full line-clamp-1 text-[0.6875rem] text-muted-foreground/80">{v.notes}</div>}
     </div>
   );
 }
@@ -1263,6 +1398,7 @@ function VisitDialog({
   const [purpose, setPurpose] = useState<string>("");
   const [otherPurpose, setOtherPurpose] = useState("");
   const [area, setArea] = useState(presetRetailer?.area ?? "");
+  const [city, setCity] = useState(presetRetailer?.city ?? "");
   const [outcome, setOutcome] = useState<Outcome>("Successful");
   const [outcomeReason, setOutcomeReason] = useState("");
   const [notes, setNotes] = useState("");
@@ -1291,6 +1427,7 @@ function VisitDialog({
 
   useEffect(() => {
     setArea(selectedRetailer?.area ?? "");
+    setCity(selectedRetailer?.city ?? "");
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [retailerId]);
 
@@ -1313,6 +1450,7 @@ function VisitDialog({
       retailerId,
       salesman: salesman || "Unassigned",
       purpose: finalPurpose,
+      city: city.trim() ? normalizeCity(city) : undefined,
       area: area.trim() || undefined,
       visitStatus: "Visited",
       activity: derivedActivity,
@@ -1340,7 +1478,7 @@ function VisitDialog({
           <Field label="Retailer">
             <div className="rounded-md border bg-muted/40 px-3 py-2 text-sm">
               <div className="font-medium">{presetRetailer.name}</div>
-              <div className="text-[11px] text-muted-foreground">
+              <div className="text-[0.6875rem] text-muted-foreground">
                 {[presetRetailer.area, normalizeCity(presetRetailer.city || ""), presetRetailer.category].filter(Boolean).join(" · ")}
               </div>
             </div>
@@ -1383,7 +1521,7 @@ function VisitDialog({
                           className="w-full text-left px-3 py-2 text-sm hover:bg-muted/60 border-b border-border/40 last:border-0"
                         >
                           <span className="font-medium">{r.name}</span>
-                          <span className="block text-[11px] text-muted-foreground truncate">
+                          <span className="block text-[0.6875rem] text-muted-foreground truncate">
                             {[r.area, normalizeCity(r.city || ""), r.category, r.owner].filter(Boolean).join(" · ")}
                           </span>
                         </button>
@@ -1406,10 +1544,15 @@ function VisitDialog({
         )}
 
         <div className="grid grid-cols-2 gap-2">
-          <Field label="Salesman">
-            <div className="h-9 flex items-center px-3 rounded-md border bg-muted/40 text-sm truncate">
-              {salesman || "Select a retailer first"}
-            </div>
+          <div className="col-span-2">
+            <Field label="Salesman">
+              <div className="h-9 flex items-center px-3 rounded-md border bg-muted/40 text-sm truncate">
+                {salesman || "Select a retailer first"}
+              </div>
+            </Field>
+          </div>
+          <Field label="City">
+            <Input value={city} onChange={(e) => setCity(e.target.value)} placeholder="e.g. Lahore" />
           </Field>
           <Field label="Area">
             <Input value={area} onChange={(e) => setArea(e.target.value)} placeholder="e.g. Gulberg" />
@@ -1470,10 +1613,35 @@ function toISODate(d: Date) {
 
 const PERMANENT_CITIES = ["Karachi", "Lahore", "Islamabad", "Rawalpindi", "Peshawar", "Hyderabad"];
 
+/** City wise Analysis always lists these; every other city is picked from the drop-down. */
+const ALWAYS_SHOWN_CITIES = ["Karachi", "Lahore"];
+const REPORT_CITIES_KEY = "ov_report_cities";
+
 function normalizeCity(city: string) {
   const c = city.trim();
   const match = PERMANENT_CITIES.find((p) => p.toLowerCase() === c.toLowerCase());
   return match ?? c.replace(/\b\w/g, (m) => m.toUpperCase());
+}
+
+/** City and area of a visit: what was recorded on the visit, otherwise the shop's own. */
+function visitCity(v?: Visit, r?: Retailer) {
+  const city = (v?.city || r?.city || "").trim();
+  return city ? normalizeCity(city) : "";
+}
+
+function visitArea(v?: Visit, r?: Retailer) {
+  return (v?.area || r?.area || "").trim();
+}
+
+function PlaceText({ city, area, className = "" }: { city: string; area: string; className?: string }) {
+  return (
+    <span className={`flex min-w-0 items-center gap-1 text-[0.6875rem] text-muted-foreground ${className}`} title={`City: ${city || "not set"} · Area: ${area || "not set"}`}>
+      <MapPin className="h-3 w-3 shrink-0" />
+      <span className="truncate">
+        <span className="font-semibold text-foreground">{city || "No city"}</span> · {area || "No area"}
+      </span>
+    </span>
+  );
 }
 
 function CollapsibleSection({
@@ -1505,9 +1673,9 @@ function CollapsibleSection({
         <div className="min-w-0">
           <div className="flex items-center gap-2">
             <h3 className="text-sm font-semibold">{title}</h3>
-            {badge !== undefined && <Badge variant="secondary" className="text-[10px]">{badge}</Badge>}
+            {badge !== undefined && <Badge variant="secondary" className="text-[0.625rem]">{badge}</Badge>}
           </div>
-          {subtitle && <p className="text-[10px] text-muted-foreground mt-0.5">{subtitle}</p>}
+          {subtitle && <p className="text-[0.625rem] text-muted-foreground mt-0.5">{subtitle}</p>}
         </div>
         <ChevronsUpDown className="w-4 h-4 shrink-0 text-muted-foreground" />
       </button>
@@ -1658,6 +1826,84 @@ function useChartViews() {
 
 const CHART_LABELS: Record<ChartKey, string> = { status: "Visit Status", outcome: "Outcome", city: "City Wise" };
 
+/** Card names four across. Tapping selects a card; in reposition mode dragging moves it. */
+function CardGrid({
+  cards,
+  pickedIds,
+  reposition,
+  onPick,
+  onReorder,
+}: {
+  cards: { id: string; label: string }[];
+  pickedIds: string[];
+  reposition: boolean;
+  onPick: (id: string) => void;
+  onReorder: (ids: string[]) => void;
+}) {
+  const gridRef = useRef<HTMLDivElement>(null);
+  const [dragging, setDragging] = useState<string | null>(null);
+  const move = (id: string, toIndex: number) => {
+    const ids = cards.map((c) => c.id);
+    const target = Math.max(0, Math.min(ids.length - 1, toIndex));
+    if (ids.indexOf(id) === target) return;
+    const next = ids.filter((x) => x !== id);
+    next.splice(target, 0, id);
+    onReorder(next);
+  };
+  // Listeners sit on the window because the dragged button itself moves around in the page.
+  const latest = useRef({ cards, move });
+  latest.current = { cards, move };
+  useEffect(() => {
+    if (!dragging) return;
+    const onMove = (e: PointerEvent) => {
+      const el = document.elementFromPoint(e.clientX, e.clientY)?.closest<HTMLElement>("[data-card-id]");
+      const over = el && gridRef.current?.contains(el) ? el.dataset.cardId : undefined;
+      if (over && over !== dragging) latest.current.move(dragging, latest.current.cards.findIndex((c) => c.id === over));
+    };
+    const stop = () => setDragging(null);
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", stop);
+    window.addEventListener("pointercancel", stop);
+    return () => {
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", stop);
+      window.removeEventListener("pointercancel", stop);
+    };
+  }, [dragging]);
+
+  return (
+    <div ref={gridRef} className="grid grid-cols-4 gap-1.5">
+      {cards.map((c, index) => {
+        const active = pickedIds.includes(c.id);
+        return (
+          <button
+            key={c.id}
+            data-card-id={c.id}
+            type="button"
+            title={c.label}
+            aria-pressed={reposition ? undefined : active}
+            aria-label={reposition ? `${c.label}, position ${index + 1} of ${cards.length}` : undefined}
+            onClick={() => { if (!reposition) onPick(c.id); }}
+            onPointerDown={(e) => { if (reposition && e.button === 0) setDragging(c.id); }}
+            onKeyDown={(e) => {
+              const step = ({ ArrowLeft: -1, ArrowRight: 1, ArrowUp: -4, ArrowDown: 4 } as Record<string, number>)[e.key];
+              if (!reposition || !step) return;
+              e.preventDefault();
+              move(c.id, index + step);
+            }}
+            className={`flex h-11 w-full min-w-0 select-none items-center justify-center gap-1 rounded-lg border px-1 text-center text-[0.625rem] leading-tight transition sm:text-xs ${
+              active ? "bg-primary text-primary-foreground border-primary" : "bg-background text-foreground border-border hover:bg-muted"
+            } ${reposition ? "touch-none cursor-grab border-dashed" : ""} ${dragging === c.id ? "scale-95 cursor-grabbing opacity-70 ring-2 ring-ring" : ""}`}
+          >
+            {active && !reposition && <Check className="hidden h-3 w-3 shrink-0 sm:block" />}
+            <span className="line-clamp-2">{c.label}</span>
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
 /** One dropdown for everything that tunes the Dashboard: cards, date range, chart views and opacity. */
 function AdjustViewPanel({
   cards,
@@ -1667,6 +1913,7 @@ function AdjustViewPanel({
   onPick,
   onPickAll,
   onPickNone,
+  onReorder,
   showReports,
   chartViews,
   range,
@@ -1683,6 +1930,7 @@ function AdjustViewPanel({
   onPick: (id: string) => void;
   onPickAll: () => void;
   onPickNone: () => void;
+  onReorder: (ids: string[]) => void;
   showReports: boolean;
   chartViews: ReturnType<typeof useChartViews>;
   range: ReturnType<typeof useReportRange>;
@@ -1694,6 +1942,7 @@ function AdjustViewPanel({
 }) {
   const { views, toggleView, setOpacity, setAllOpacity, allOpacity, toggleAll } = chartViews;
   const sortedSalesmen = [...salesmen].sort((a, b) => a.name.localeCompare(b.name));
+  const [reposition, setReposition] = useState(false);
   return (
     <div
       className="rounded-xl border bg-card p-3 space-y-3 shadow-sm"
@@ -1707,37 +1956,37 @@ function AdjustViewPanel({
             <Switch checked={pickMode} onCheckedChange={onPickMode} aria-label="Show only the cards I select" />
           </label>
         </div>
+        <div className="flex justify-end">
+          <label className="flex items-center gap-1.5 text-xs text-muted-foreground cursor-pointer">
+            Reposition Cards
+            <Switch checked={reposition} onCheckedChange={setReposition} aria-label="Reposition cards" />
+          </label>
+        </div>
         {pickMode && (
-          <>
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-[11px] text-muted-foreground">{pickedIds.length} Of {cards.length} Selected</span>
-              <div className="flex items-center gap-1">
-                <Button size="sm" variant="ghost" className="h-7 text-xs" onClick={onPickAll}>All</Button>
-                <Button size="sm" variant="ghost" className="h-7 text-xs" onClick={onPickNone}>None</Button>
-              </div>
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[0.6875rem] text-muted-foreground">{pickedIds.length} Of {cards.length} Selected</span>
+            <div className="flex items-center gap-1">
+              <Button size="sm" variant="ghost" className="h-7 text-xs" onClick={onPickAll} disabled={pickedIds.length === cards.length}>Check All</Button>
+              <Button size="sm" variant="ghost" className="h-7 text-xs" onClick={onPickNone} disabled={pickedIds.length === 0}>Uncheck All</Button>
             </div>
-            <div className="flex flex-wrap gap-1.5">
-              {cards.map((c) => {
-                const active = pickedIds.includes(c.id);
-                return (
-                  <button
-                    key={c.id}
-                    type="button"
-                    onClick={() => onPick(c.id)}
-                    aria-pressed={active}
-                    className={`text-xs px-2.5 py-1 rounded-full border inline-flex items-center gap-1 transition ${
-                      active ? "bg-primary text-primary-foreground border-primary" : "bg-background text-foreground border-border hover:bg-muted"
-                    }`}
-                  >
-                    {active && <Check className="w-3 h-3" />}
-                    {c.label}
-                  </button>
-                );
-              })}
-            </div>
-            {pickedIds.length === 0 && <p className="text-[10px] text-muted-foreground">No cards selected - pick at least one to see it on the Dashboard.</p>}
-          </>
+          </div>
         )}
+        {(pickMode || reposition) && (
+          <CardGrid
+            cards={cards}
+            pickedIds={pickMode ? pickedIds : cards.map((c) => c.id)}
+            reposition={reposition}
+            onPick={onPick}
+            onReorder={onReorder}
+          />
+        )}
+        {reposition && (
+          <div className="flex items-center justify-between gap-2">
+            <p className="text-[0.625rem] text-muted-foreground">Drag a card name to move it (or use arrow keys). The Dashboard follows the same order.</p>
+            <Button size="sm" variant="ghost" className="h-7 shrink-0 text-xs" onClick={() => onReorder([])}>Reset order</Button>
+          </div>
+        )}
+        {pickMode && pickedIds.length === 0 && <p className="text-[0.625rem] text-muted-foreground">No cards selected - pick at least one to see it on the Dashboard.</p>}
       </section>
 
       {showReports && (
@@ -1752,7 +2001,7 @@ function AdjustViewPanel({
             {sortedSalesmen.length === 0 ? (
               <p className="text-xs text-muted-foreground">Add salesmen in Settings to filter reports.</p>
             ) : (
-              <div className="flex flex-wrap gap-1.5">
+              <div className="grid grid-cols-3 gap-1.5 min-[420px]:grid-cols-4 md:grid-cols-5 lg:grid-cols-6">
                 {sortedSalesmen.map((sm) => {
                   const active = selectedSalesmen.includes(sm.name);
                   return (
@@ -1761,18 +2010,19 @@ function AdjustViewPanel({
                       type="button"
                       onClick={() => onToggleSalesman(sm.name)}
                       aria-pressed={active}
-                      className={`text-xs px-2.5 py-1 rounded-full border inline-flex items-center gap-1 transition ${
+                      title={sm.name}
+                      className={`flex h-10 w-full min-w-0 items-center justify-center gap-1 rounded-full border px-2 text-xs leading-tight transition ${
                         active ? "bg-primary text-primary-foreground border-primary" : "bg-background text-foreground border-border hover:bg-muted"
                       }`}
                     >
-                      {active && <Check className="w-3 h-3" />}
-                      {sm.name}
+                      {active && <Check className="w-3 h-3 shrink-0" />}
+                      <span className="line-clamp-2 break-words">{sm.name}</span>
                     </button>
                   );
                 })}
               </div>
             )}
-            <p className="text-[10px] text-muted-foreground">
+            <p className="text-[0.625rem] text-muted-foreground">
               {selectedSalesmen.length === 0
                 ? "Showing combined data for all salesmen."
                 : selectedSalesmen.length === 1
@@ -1804,7 +2054,7 @@ function AdjustViewPanel({
                 <Input type="date" value={range.to} min={range.from} max={appDateKey()} onChange={(e) => range.onToChange(e.target.value)} />
               </Field>
             </div>
-            <p className="text-[10px] text-muted-foreground">Max range: 1 year.</p>
+            <p className="text-[0.625rem] text-muted-foreground">Max range: 1 year.</p>
           </section>
 
           <section className="space-y-2 border-t pt-3">
@@ -1856,8 +2106,27 @@ function ReportsPanels({
   to: string;
   selectedSalesmen: string[];
 }) {
-  const [selectedCities, setSelectedCities] = useState<string[]>([]);
-
+  // Cities added from the drop-down, remembered on this device.
+  const [selectedCities, setCities] = useState<string[]>(() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem(REPORT_CITIES_KEY) || "[]") as unknown;
+      return Array.isArray(saved)
+        ? saved.filter((c): c is string => typeof c === "string" && !ALWAYS_SHOWN_CITIES.includes(c))
+        : [];
+    } catch {
+      return [];
+    }
+  });
+  const setSelectedCities = (update: (prev: string[]) => string[]) =>
+    setCities((prev) => {
+      const next = update(prev);
+      try {
+        localStorage.setItem(REPORT_CITIES_KEY, JSON.stringify(next));
+      } catch {
+        /* the choice just won't be remembered */
+      }
+      return next;
+    });
 
   const sortedSalesmen = useMemo(
     () => [...salesmen].sort((a, b) => a.name.localeCompare(b.name)),
@@ -1895,8 +2164,9 @@ function ReportsPanels({
       const r = retailerById.get(v.retailerId);
       if (r) {
         shops.add(r.id);
-        if ((r.city || "").trim()) cities.add(normalizeCity(r.city));
       }
+      const city = visitCity(v, r);
+      if (city) cities.add(city);
       const area = (v.area || r?.area || (r?.address || "").split(",")[0] || "").trim();
       if (area) areas.add(area.toLowerCase());
       const p = `${v.purpose || ""} ${v.activity || ""}`.toLowerCase();
@@ -1959,7 +2229,10 @@ function ReportsPanels({
   }, [retailers, salesmen]);
 
   const selectableCities = useMemo(
-    () => linkedCities.filter((c) => !PERMANENT_CITIES.includes(c) && !selectedCities.includes(c)),
+    () =>
+      Array.from(new Set([...PERMANENT_CITIES, ...linkedCities]))
+        .filter((c) => !ALWAYS_SHOWN_CITIES.includes(c) && !selectedCities.includes(c))
+        .sort((a, b) => a.localeCompare(b)),
     [linkedCities, selectedCities]
   );
 
@@ -1967,7 +2240,7 @@ function ReportsPanels({
 
   const cityRows = useMemo(
     () => [
-      ...PERMANENT_CITIES.map((c) => ({ city: c, permanent: true, ...(cityStats[c] || EMPTY_CITY) })),
+      ...ALWAYS_SHOWN_CITIES.map((c) => ({ city: c, permanent: true, ...(cityStats[c] || EMPTY_CITY) })),
       ...selectedCities.map((c) => ({ city: c, permanent: false, ...(cityStats[c] || EMPTY_CITY) })),
     ],
     [cityStats, selectedCities]
@@ -2000,7 +2273,7 @@ function ReportsPanels({
         <h3 className="text-sm font-semibold flex items-center gap-1.5"><BarChart3 className="w-4 h-4 text-muted-foreground" /> Reports &amp; Analysis</h3>
         <ExportCsvDialog visits={salesmanVisits} retailers={retailers} defaultFrom={from} defaultTo={to} />
       </div>
-      <div className="-mt-1 space-y-0.5 text-[10px] text-muted-foreground">
+      <div className="-mt-1 space-y-0.5 text-[0.625rem] text-muted-foreground">
         <p className="flex items-start gap-1">
           <Users className="w-3 h-3 mt-px shrink-0" />
           <span>
@@ -2020,7 +2293,7 @@ function ReportsPanels({
           segments={visitSegments}
           view={views.status}
           footer={
-            <div className="flex flex-wrap gap-x-3 gap-y-0.5 pt-1.5 border-t text-[10px] text-muted-foreground">
+            <div className="flex flex-wrap gap-x-3 gap-y-0.5 pt-1.5 border-t text-[0.625rem] text-muted-foreground">
               <span><b className="text-foreground tabular-nums">{activityCounts["City Visits"]}</b> Cities</span>
               <span><b className="text-foreground tabular-nums">{activityCounts["Areas Visited"]}</b> Areas</span>
               <span><b className="text-foreground tabular-nums">{activityCounts["Shops Visited"]}</b> Shops</span>
@@ -2037,7 +2310,7 @@ function ReportsPanels({
       </CollapsibleSection>
 
       <CollapsibleSection compact title="City wise Analysis" badge={filtered.length} subtitle={selectionSummary}>
-        <div className="flex flex-wrap gap-x-3 gap-y-0.5 mb-1.5 text-[10px]">
+        <div className="flex flex-wrap gap-x-3 gap-y-0.5 mb-1.5 text-[0.625rem]">
           <span className="inline-flex items-center gap-1"><span className="h-2 w-2 rounded-full bg-yellow-400" />Single Visit</span>
           <span className="inline-flex items-center gap-1"><span className="h-2 w-2 rounded-full bg-green-400" />Multiple Visits</span>
           <span className="inline-flex items-center gap-1"><span className="h-2 w-2 rounded-full bg-red-300" />Not Visited</span>
@@ -2055,7 +2328,7 @@ function ReportsPanels({
               onValueChange={(v) => setSelectedCities((prev) => (prev.includes(v) ? prev : [...prev, v]))}
             >
               <SelectTrigger>
-                <SelectValue placeholder={selectableCities.length ? "Select a city" : "No other linked cities"} />
+                <SelectValue placeholder={selectableCities.length ? "Select a city" : "All cities are shown"} />
               </SelectTrigger>
               <SelectContent>
                 {selectableCities.map((c) => (
@@ -2098,7 +2371,7 @@ const MIN_OPACITY = 20;
 
 function OpacitySlider({ value, onChange, label = "Opacity" }: { value: number; onChange: (v: number) => void; label?: string }) {
   return (
-    <label className="inline-flex items-center gap-1.5 text-[10px] text-muted-foreground">
+    <label className="inline-flex items-center gap-1.5 text-[0.625rem] text-muted-foreground">
       {label}
       <input
         type="range"
@@ -2121,7 +2394,7 @@ function ViewChip({ label, on, onClick }: { label: string; on: boolean; onClick:
       type="button"
       onClick={onClick}
       aria-pressed={on}
-      className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-medium transition ${
+      className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[0.625rem] font-medium transition ${
         on ? "bg-primary text-primary-foreground border-primary" : "bg-background text-muted-foreground border-border hover:bg-muted"
       }`}
     >
@@ -2166,9 +2439,9 @@ function SegmentViews({
           } ${dim(s.key)} ${active === s.key ? "ring-2 ring-foreground/40" : ""}`}
         >
           <span aria-hidden className={`absolute inset-0 -z-10 ${s.bg}`} style={{ opacity: view.opacity / 100 }} />
-          <span className="text-[10px] leading-tight">{s.key}</span>
+          <span className="text-[0.625rem] leading-tight">{s.key}</span>
           <span className="text-sm font-semibold leading-none tabular-nums">
-            {s.count} <span className="text-[10px] font-normal opacity-90">{pct(s.count)}%</span>
+            {s.count} <span className="text-[0.625rem] font-normal opacity-90">{pct(s.count)}%</span>
           </span>
         </div>
       ))}
@@ -2179,7 +2452,7 @@ function SegmentViews({
     <ul className="space-y-1.5">
       {[...segments].sort((x, y) => y.count - x.count).map((s) => (
         <li key={s.key} {...hover(s.key)} className={`rounded px-1 transition ${dim(s.key)} ${active === s.key ? "bg-muted" : ""}`}>
-          <div className="flex items-baseline justify-between gap-2 text-[11px] leading-4">
+          <div className="flex items-baseline justify-between gap-2 text-[0.6875rem] leading-4">
             <span className="min-w-0 truncate">{s.key}</span>
             <span className="shrink-0">
               <b className="font-semibold tabular-nums">{s.count}</b>{" "}
@@ -2254,11 +2527,11 @@ function CityViews({ rows, view, onRemove }: { rows: CityRow[]; view: ChartView;
         >
           <span aria-hidden className={`absolute inset-0 -z-10 ${r.retailers ? "bg-sky-600" : "bg-slate-400"}`} style={{ opacity: view.opacity / 100 }} />
           <div className="flex items-start justify-between gap-1">
-            <span className="text-[10px] leading-tight">{r.city}</span>
+            <span className="text-[0.625rem] leading-tight">{r.city}</span>
             {removeBtn(r)}
           </div>
           <span className="text-sm font-semibold leading-none tabular-nums">
-            {r.retailers} <span className="text-[10px] font-normal opacity-90">retailers</span>
+            {r.retailers} <span className="text-[0.625rem] font-normal opacity-90">retailers</span>
           </span>
           <div className="mt-1 flex h-1.5 overflow-hidden rounded-full bg-foreground/10">{split(r)}</div>
         </div>
@@ -2270,12 +2543,12 @@ function CityViews({ rows, view, onRemove }: { rows: CityRow[]; view: ChartView;
     <ul className="space-y-1.5">
       {ranked.map((r) => (
         <li key={r.city} {...hover(r.city)} title={detail(r)} className={`rounded px-1 transition ${dim(r.city)} ${active === r.city ? "bg-muted" : ""}`}>
-          <div className="flex items-baseline justify-between gap-2 text-[11px] leading-4">
+          <div className="flex items-baseline justify-between gap-2 text-[0.6875rem] leading-4">
             <span className="flex min-w-0 items-center gap-1">
               <span className="truncate">{r.city}</span>
               {removeBtn(r)}
             </span>
-            <span className="flex shrink-0 items-center gap-1 text-[10px] tabular-nums">
+            <span className="flex shrink-0 items-center gap-1 text-[0.625rem] tabular-nums">
               <b className="text-blue-600 dark:text-blue-400">{r.retailers}</b>
               <span className="text-yellow-600 dark:text-yellow-400">{r.single}</span>/
               <span className="text-green-600 dark:text-green-400">{r.multiple}</span>/
@@ -2689,17 +2962,17 @@ function Planner({
                       onClick={() => { setSelectedPlanItems([]); setTileOpenDate(p.date); }}
                       className="rounded-xl border bg-muted/30 p-2 text-center transition hover:bg-muted/60 active:scale-95"
                     >
-                      <div className="text-[10px] uppercase text-muted-foreground">{d.toLocaleDateString(undefined, { weekday: "short" })}</div>
+                      <div className="text-[0.625rem] uppercase text-muted-foreground">{d.toLocaleDateString(undefined, { weekday: "short" })}</div>
                       <div className="text-base font-bold leading-tight">{d.getDate()}</div>
-                      <div className="text-[10px] text-muted-foreground">{d.toLocaleDateString(undefined, { month: "short" })}</div>
-                      <div className="mt-1 text-[10px] font-semibold text-primary">
+                      <div className="text-[0.625rem] text-muted-foreground">{d.toLocaleDateString(undefined, { month: "short" })}</div>
+                      <div className="mt-1 text-[0.625rem] font-semibold text-primary">
                         {p.retailerIds.length} shop{p.retailerIds.length === 1 ? "" : "s"}
                       </div>
                     </button>
                   );
                 })}
               </div>
-              <p className="text-[10px] text-muted-foreground mt-2">Tap a tile to see the shops planned and tick them off.</p>
+              <p className="text-[0.625rem] text-muted-foreground mt-2">Tap a tile to see the shops planned and tick them off.</p>
             </div>
           )}
 
@@ -2710,7 +2983,7 @@ function Planner({
                   <AlertTriangle className="w-4 h-4 text-rose-500" />
                   Missed visits{linkedSalesmen.length > 1 ? ` · ${linkedSalesmen.find((s) => s.id === salesmanId)?.name ?? ""}` : ""}
                 </h3>
-                <Badge className="bg-rose-100 text-rose-700 dark:bg-rose-950 dark:text-rose-300 text-[10px]">{missedTotal} total</Badge>
+                <Badge className="bg-rose-100 text-rose-700 dark:bg-rose-950 dark:text-rose-300 text-[0.625rem]">{missedTotal} total</Badge>
               </div>
               <ul className="divide-y max-h-48 overflow-y-auto">
                 {missedByDate.map((m) => (
@@ -2729,7 +3002,7 @@ function Planner({
                   </li>
                 ))}
               </ul>
-              <p className="text-[10px] text-muted-foreground">Tap a date to open that day's plan.</p>
+              <p className="text-[0.625rem] text-muted-foreground">Tap a date to open that day's plan.</p>
             </div>
           )}
 
@@ -2738,14 +3011,14 @@ function Planner({
               <h3 className="text-sm font-semibold">
                 {selectedDate.toLocaleDateString(undefined, { weekday: "long", month: "short", day: "numeric" })}
               </h3>
-              {mode === "view" && <Badge variant="secondary" className="text-[10px]">Saved</Badge>}
+              {mode === "view" && <Badge variant="secondary" className="text-[0.625rem]">Saved</Badge>}
             </div>
 
             {mode === "past-empty" ? (
               <p className="text-xs text-muted-foreground py-6 text-center">This date has passed — no plan was set.</p>
             ) : mode === "view" && currentPlan ? (
               <>
-                <p className="text-[11px] text-muted-foreground mb-3">
+                <p className="text-[0.6875rem] text-muted-foreground mb-3">
                   {currentPlan.retailerIds.length} retailer{currentPlan.retailerIds.length === 1 ? "" : "s"} planned
                   {isPast ? " · this date has passed" : " · check off as you complete each visit"}
                 </p>
@@ -2789,20 +3062,20 @@ function Planner({
                           )}
                           <div className="min-w-0 flex-1">
                             <div className={`text-sm font-medium truncate ${st?.doneAt ? "text-muted-foreground" : ""}`}>{r?.name ?? "Unknown retailer"}</div>
-                            <div className="text-[11px] text-muted-foreground truncate">{[r?.area, r?.city].filter(Boolean).join(" · ")}</div>
+                            <div className="text-[0.6875rem] text-muted-foreground truncate">{[r?.area, r?.city].filter(Boolean).join(" · ")}</div>
                           </div>
                           {st?.missed && (
-                            <div className="text-[10px] text-rose-500 text-right shrink-0">Missed</div>
+                            <div className="text-[0.625rem] text-rose-500 text-right shrink-0">Missed</div>
                           )}
                           {st?.additional && !st?.missed && (
-                            <div className="text-[10px] text-amber-600 text-right shrink-0">Additional</div>
+                            <div className="text-[0.625rem] text-amber-600 text-right shrink-0">Additional</div>
                           )}
                         </div>
                         {overduePending && (
                           <div className="flex items-center gap-1.5 mt-2 pl-7 flex-wrap">
-                            <Button size="sm" variant="outline" className="h-7 px-2.5 text-[11px]" onClick={() => markDone(id)}>Check now</Button>
-                            <Button size="sm" variant="ghost" className="h-7 px-2.5 text-[11px] text-rose-600 hover:text-rose-600" onClick={() => markMissed(id)}>Missed</Button>
-                            <Button size="sm" variant="ghost" className="h-7 px-2.5 text-[11px] text-destructive hover:text-destructive" onClick={() => deleteFromPlan(id)}>Delete</Button>
+                            <Button size="sm" variant="outline" className="h-7 px-2.5 text-[0.6875rem]" onClick={() => markDone(id)}>Check now</Button>
+                            <Button size="sm" variant="ghost" className="h-7 px-2.5 text-[0.6875rem] text-rose-600 hover:text-rose-600" onClick={() => markMissed(id)}>Missed</Button>
+                            <Button size="sm" variant="ghost" className="h-7 px-2.5 text-[0.6875rem] text-destructive hover:text-destructive" onClick={() => deleteFromPlan(id)}>Delete</Button>
                           </div>
                         )}
                       </li>
@@ -2814,7 +3087,7 @@ function Planner({
               <EmptyHint text="No retailers assigned to this salesman yet." />
             ) : (
               <>
-                <p className="text-[11px] text-muted-foreground mb-3">
+                <p className="text-[0.6875rem] text-muted-foreground mb-3">
                   Check the retailers to visit on this date — saved automatically as you go.
                 </p>
                 <div className="relative mb-3">
@@ -2828,14 +3101,14 @@ function Planner({
                         <Checkbox checked={draftIds.includes(r.id)} onCheckedChange={() => toggleRetailer(r.id)} />
                         <div className="min-w-0">
                           <div className="text-sm font-medium truncate">{r.name}</div>
-                          <div className="text-[11px] text-muted-foreground truncate">{[r.area, r.city].filter(Boolean).join(" · ")}</div>
+                          <div className="text-[0.6875rem] text-muted-foreground truncate">{[r.area, r.city].filter(Boolean).join(" · ")}</div>
                         </div>
                       </label>
                     </li>
                   ))}
                 </ul>
                 {draftIds.length > 0 && (
-                  <p className="text-[11px] text-emerald-600 dark:text-emerald-400 mt-3 flex items-center gap-1">
+                  <p className="text-[0.6875rem] text-emerald-600 dark:text-emerald-400 mt-3 flex items-center gap-1">
                     <Check className="w-3.5 h-3.5" /> {draftIds.length} selected · plan saved
                   </p>
                 )}
@@ -2860,7 +3133,7 @@ function Planner({
                 const allSelected = plan.retailerIds.every((id) => selectedPlanItems.includes(planItemKey(plan.id, id)));
                 return (
                   <>
-                    <p className="text-[11px] text-muted-foreground">
+                    <p className="text-[0.6875rem] text-muted-foreground">
                       {plan.retailerIds.length} shop{plan.retailerIds.length === 1 ? "" : "s"} planned · {doneCount} done — tick a shop once the visit is complete.
                     </p>
                     <div className="my-2 flex items-center justify-between gap-2">
@@ -2890,10 +3163,10 @@ function Planner({
                               <div className={`text-sm font-medium truncate ${st?.doneAt ? "text-muted-foreground line-through" : ""}`}>
                                 {r?.name ?? "Unknown retailer"}
                               </div>
-                              <div className="text-[11px] text-muted-foreground truncate">{[r?.area, r?.city].filter(Boolean).join(" · ")}</div>
+                              <div className="text-[0.6875rem] text-muted-foreground truncate">{[r?.area, r?.city].filter(Boolean).join(" · ")}</div>
                             </div>
-                            {st?.missed && <Badge className="bg-rose-100 text-rose-700 dark:bg-rose-950 dark:text-rose-300 text-[10px] shrink-0">Missed</Badge>}
-                            {st?.additional && !st?.missed && <Badge variant="secondary" className="text-[10px] shrink-0">Additional</Badge>}
+                            {st?.missed && <Badge className="bg-rose-100 text-rose-700 dark:bg-rose-950 dark:text-rose-300 text-[0.625rem] shrink-0">Missed</Badge>}
+                            {st?.additional && !st?.missed && <Badge variant="secondary" className="text-[0.625rem] shrink-0">Additional</Badge>}
                           </li>
                         );
                       })}
@@ -2925,14 +3198,14 @@ function Planner({
                       return (
                         <li key={c.date} className="px-3 py-2 flex items-center justify-between gap-2">
                           <span>{d.toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "short" })}</span>
-                          <span className="text-[11px] text-muted-foreground shrink-0">
+                          <span className="text-[0.6875rem] text-muted-foreground shrink-0">
                             {c.retailerIds.length} shop{c.retailerIds.length === 1 ? "" : "s"} that day
                           </span>
                         </li>
                       );
                     })}
                   </ul>
-                  <p className="text-[11px] text-muted-foreground">
+                  <p className="text-[0.6875rem] text-muted-foreground">
                     <b>Ignore</b> adds the shop to {selectedDate.toLocaleDateString(undefined, { day: "numeric", month: "short" })} as a normal visit.{" "}
                     <b>Add Additional</b> adds it as an extra visit on top of the existing plan.
                   </p>
@@ -3073,14 +3346,14 @@ function DuplicatesDialog({
         ) : (
           <div className="space-y-3">
             {!canDelete && (
-              <p className="text-[11px] text-muted-foreground">You can keep both shops here. Deleting or replacing needs the "Delete retailer" permission.</p>
+              <p className="text-[0.6875rem] text-muted-foreground">You can keep both shops here. Deleting or replacing needs the "Delete retailer" permission.</p>
             )}
             {pairs.map(({ copy, original }) => (
               <div key={copy.id} className="rounded-xl border p-3 space-y-2">
                 <div className="text-sm font-semibold">{original.name}</div>
                 <div className="grid grid-cols-2 gap-2">
                   {([["Existing", original, copy], ["Imported (new)", copy, original]] as const).map(([title, shop, other]) => (
-                    <div key={title} className="rounded-lg bg-muted/40 p-2 text-[11px] space-y-1">
+                    <div key={title} className="rounded-lg bg-muted/40 p-2 text-[0.6875rem] space-y-1">
                       <div className="font-semibold">{title}</div>
                       {DUP_FIELDS.map(({ key, label }) => {
                         const value = show(shop, key);
@@ -3104,7 +3377,7 @@ function DuplicatesDialog({
             ))}
           </div>
         )}
-        <p className="text-[10px] text-muted-foreground">Highlighted values differ between the two shops. Replacing fills the existing shop with the new details (blank fields never erase data) and keeps its visit history.</p>
+        <p className="text-[0.625rem] text-muted-foreground">Highlighted values differ between the two shops. Replacing fills the existing shop with the new details (blank fields never erase data) and keeps its visit history.</p>
       </DialogContent>
     </Dialog>
   );
@@ -3471,7 +3744,7 @@ function Retailers({
           </Dialog>
         </div>
       </div>
-      <p className="text-[10px] text-muted-foreground -mt-2">
+      <p className="text-[0.625rem] text-muted-foreground -mt-2">
         Import columns: Name, Owner, City, Area, Phone, Address, Category, Salesman, Notes
       </p>
 
@@ -3566,10 +3839,10 @@ function Retailers({
                 onClick={() => shiftTo(s.id)}
               >
                 <span className="flex min-w-0 items-center gap-2">
-                  <InitialAvatar name={s.name} className="h-6 w-6 text-[10px]" />
+                  <InitialAvatar name={s.name} className="h-6 w-6 text-[0.625rem]" />
                   <span className="truncate">{s.name}</span>
                 </span>
-                <span className="shrink-0 text-[10px] text-muted-foreground">{retailers.filter((r) => r.salesmanId === s.id).length}</span>
+                <span className="shrink-0 text-[0.625rem] text-muted-foreground">{retailers.filter((r) => r.salesmanId === s.id).length}</span>
               </button>
             ))}
             <button
@@ -3578,10 +3851,10 @@ function Retailers({
               onClick={() => shiftTo("none")}
             >
               <span className="flex min-w-0 items-center gap-2">
-                <InitialAvatar name="Unassigned" className="h-6 w-6 text-[10px]" />
+                <InitialAvatar name="Unassigned" className="h-6 w-6 text-[0.625rem]" />
                 <span className="truncate">Unassigned</span>
               </span>
-              <span className="shrink-0 text-[10px] text-muted-foreground">{retailers.filter((r) => !r.salesmanId).length}</span>
+              <span className="shrink-0 text-[0.625rem] text-muted-foreground">{retailers.filter((r) => !r.salesmanId).length}</span>
             </button>
           </div>
         </DialogContent>
@@ -3621,10 +3894,10 @@ function Retailers({
                   >
                     <span className="flex items-center gap-2.5 min-w-0">
                       <ChevronDown className={`w-4 h-4 shrink-0 transition-transform ${isOpen ? "rotate-180" : ""}`} />
-                      <InitialAvatar name={g.label} className="h-7 w-7 text-[11px]" />
+                      <InitialAvatar name={g.label} className="h-7 w-7 text-[0.6875rem]" />
                       <span className="text-sm font-medium truncate">{g.label}</span>
                     </span>
-                    <Badge variant="secondary" className="text-[10px] shrink-0">{g.items.length}</Badge>
+                    <Badge variant="secondary" className="text-[0.625rem] shrink-0">{g.items.length}</Badge>
                   </button>
                 </div>
 
@@ -3642,13 +3915,13 @@ function Retailers({
                             />
                           )}
                           <InitialAvatar name={r.name} className="h-8 w-8 text-xs mt-0.5 sm:mt-0" />
-                          <div className="min-w-0 flex-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-muted-foreground">
+                          <div className="min-w-0 flex-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-[0.6875rem] text-muted-foreground">
                             <span className="w-full text-sm font-medium text-foreground truncate sm:w-auto sm:max-w-[40%]">{r.name}</span>
                             {isDupCopy(r) && (
                               <button
                                 type="button"
                                 onClick={() => setDupOpen(true)}
-                                className="rounded-full bg-amber-100 px-1.5 py-0.5 text-[10px] font-semibold text-amber-800 dark:bg-amber-950 dark:text-amber-300"
+                                className="rounded-full bg-amber-100 px-1.5 py-0.5 text-[0.625rem] font-semibold text-amber-800 dark:bg-amber-950 dark:text-amber-300"
                               >
                                 Duplicate
                               </button>
@@ -3977,7 +4250,7 @@ function Products({
                     <ChevronDown className={`w-4 h-4 shrink-0 transition-transform ${isOpen ? "rotate-180" : ""}`} />
                     <span className="text-sm font-medium truncate">{g.label}</span>
                   </span>
-                  <Badge variant="secondary" className="text-[10px] shrink-0">{g.items.length}</Badge>
+                  <Badge variant="secondary" className="text-[0.625rem] shrink-0">{g.items.length}</Badge>
                 </button>
 
                 {isOpen && (
@@ -3997,8 +4270,8 @@ function Products({
                                 {p.brand && <span className="text-xs text-muted-foreground truncate">{p.brand}</span>}
                               </div>
                               <div className="flex flex-wrap items-center gap-1.5 mt-1.5">
-                                <Badge variant="secondary" className="text-[10px]">{p.subCategory}</Badge>
-                                <Badge variant="secondary" className="text-[10px] bg-sky-100 text-sky-700 dark:bg-sky-950 dark:text-sky-300">{p.normalCategory}</Badge>
+                                <Badge variant="secondary" className="text-[0.625rem]">{p.subCategory}</Badge>
+                                <Badge variant="secondary" className="text-[0.625rem] bg-sky-100 text-sky-700 dark:bg-sky-950 dark:text-sky-300">{p.normalCategory}</Badge>
                                 {p.price !== undefined && <span className="text-xs font-medium">Rs {p.price}</span>}
                               </div>
                             </div>
@@ -4274,7 +4547,7 @@ function Team({
       }`}
     >
       {label}
-      <span className="rounded-full bg-muted px-1.5 text-[10px] tabular-nums">{count}</span>
+      <span className="rounded-full bg-muted px-1.5 text-[0.625rem] tabular-nums">{count}</span>
     </button>
   );
 
@@ -4376,12 +4649,12 @@ function Salesmen({
                   </div>
                 </div>
                 <div className="mt-3 flex flex-wrap items-center gap-1.5 border-t pt-3">
-                  <Badge variant="secondary" className="text-[10px] font-normal">{stats.assigned} retailer{stats.assigned === 1 ? "" : "s"}</Badge>
-                  <Badge variant="secondary" className="text-[10px] font-normal">{stats.monthCount} visit{stats.monthCount === 1 ? "" : "s"} this month</Badge>
+                  <Badge variant="secondary" className="text-[0.625rem] font-normal">{stats.assigned} retailer{stats.assigned === 1 ? "" : "s"}</Badge>
+                  <Badge variant="secondary" className="text-[0.625rem] font-normal">{stats.monthCount} visit{stats.monthCount === 1 ? "" : "s"} this month</Badge>
                   {stats.successRate !== null && (
                     <Badge
                       variant="secondary"
-                      className={`text-[10px] font-normal ${stats.successRate >= 50 ? "bg-emerald-100 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300" : "bg-amber-100 text-amber-700 dark:bg-amber-950 dark:text-amber-300"}`}
+                      className={`text-[0.625rem] font-normal ${stats.successRate >= 50 ? "bg-emerald-100 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300" : "bg-amber-100 text-amber-700 dark:bg-amber-950 dark:text-amber-300"}`}
                     >
                       {stats.successRate}% success
                     </Badge>
@@ -4440,7 +4713,7 @@ function SalesmanDialog({ onSaved, initial }: { onSaved: () => void; initial?: S
         <Field label="Mobile"><Input value={f.mobile} onChange={upd("mobile")} placeholder="Phone number" /></Field>
       </div>
       {initial && initial.name !== f.name.trim() && f.name.trim() && (
-        <p className="text-[11px] text-muted-foreground">Past visits recorded under "{initial.name}" will show the new name.</p>
+        <p className="text-[0.6875rem] text-muted-foreground">Past visits recorded under "{initial.name}" will show the new name.</p>
       )}
       <DialogFooter><Button className="w-full" onClick={save}>{initial ? "Save changes" : "Save salesman"}</Button></DialogFooter>
     </DialogContent>
@@ -4496,7 +4769,7 @@ function ColorPicker({
             <button
               type="button"
               onClick={() => pick("")}
-              className={`flex-1 h-7 rounded-md border text-[11px] ${value === "" ? "ring-2 ring-ring" : ""}`}
+              className={`flex-1 h-7 rounded-md border text-[0.6875rem] ${value === "" ? "ring-2 ring-ring" : ""}`}
             >
               Default
             </button>
@@ -4504,7 +4777,7 @@ function ColorPicker({
               <button
                 type="button"
                 onClick={() => pick(NO_FILL)}
-                className={`flex-1 h-7 rounded-md border text-[11px] ${value === NO_FILL ? "ring-2 ring-ring" : ""}`}
+                className={`flex-1 h-7 rounded-md border text-[0.6875rem] ${value === NO_FILL ? "ring-2 ring-ring" : ""}`}
               >
                 No fill
               </button>
@@ -4512,7 +4785,7 @@ function ColorPicker({
           </div>
           {THEME_PALETTE.map((g) => (
             <div key={g.group} className="space-y-1.5">
-              <div className="text-[10px] uppercase tracking-wide text-muted-foreground">{g.group}</div>
+              <div className="text-[0.625rem] uppercase tracking-wide text-muted-foreground">{g.group}</div>
               <div className="grid grid-cols-8 gap-1.5">
                 {g.colors.map((c) => (
                   <button
@@ -4572,7 +4845,7 @@ function ThemePanel() {
           <ChevronDown className={`w-4 h-4 shrink-0 transition-transform ${open ? "rotate-180" : ""}`} />
           <span className="min-w-0">
             <span className="block text-sm font-semibold text-current">Appearance</span>
-            <span className="block text-[11px] opacity-85">Your own theme &amp; icon pack — independent of other users</span>
+            <span className="block text-[0.6875rem] opacity-85">Your own theme &amp; icon pack — independent of other users</span>
           </span>
         </button>
         {open && (
@@ -4638,10 +4911,10 @@ function ThemePanel() {
           <div className="flex items-center justify-between gap-2">
             <div>
               <Label className="text-xs font-medium">Icon pack</Label>
-              <p className="text-[11px] text-muted-foreground">Icon color and style, independent of the theme above</p>
+              <p className="text-[0.6875rem] text-muted-foreground">Icon color and style, independent of the theme above</p>
             </div>
             <label className="flex items-center gap-1.5 shrink-0 cursor-pointer select-none">
-              <span className="text-[11px] text-muted-foreground">{theme.iconPackEnabled ? "On" : "Off"}</span>
+              <span className="text-[0.6875rem] text-muted-foreground">{theme.iconPackEnabled ? "On" : "Off"}</span>
               <Switch checked={theme.iconPackEnabled} onCheckedChange={(v) => update({ iconPackEnabled: v })} />
             </label>
           </div>
@@ -4672,7 +4945,7 @@ function ThemePanel() {
         <div className="rounded-xl border p-3 space-y-3">
           <div className="flex items-center justify-between">
             <Label className="text-xs font-semibold">Fine tuning</Label>
-            <span className="text-[10px] text-muted-foreground">Applies on top of the theme</span>
+            <span className="text-[0.625rem] text-muted-foreground">Applies on top of the theme</span>
           </div>
           <ColorPicker label="Accent / toolbar" value={theme.accent} onChange={(v) => update({ accent: v })} />
           <ColorPicker label="Background" value={theme.background} onChange={(v) => update({ background: v })} allowNoFill />
@@ -4685,17 +4958,17 @@ function ThemePanel() {
           <div className="p-3 bg-background space-y-2">
             <div className="flex gap-2">
               <div className="flex-1 bg-card border rounded-xl p-2">
-                <div className="text-[10px] text-muted-foreground">Visits today</div>
+                <div className="text-[0.625rem] text-muted-foreground">Visits today</div>
                 <div className="text-lg font-semibold">12</div>
               </div>
               <div className="flex-1 bg-card border rounded-xl p-2">
-                <div className="text-[10px] text-muted-foreground">Retailers</div>
+                <div className="text-[0.625rem] text-muted-foreground">Retailers</div>
                 <div className="text-lg font-semibold">48</div>
               </div>
             </div>
             <div className="flex items-center gap-2">
               <Button size="sm" className="h-7 text-xs">Primary</Button>
-              <Badge variant="secondary" className="text-[10px]">Token</Badge>
+              <Badge variant="secondary" className="text-[0.625rem]">Token</Badge>
               <span className="text-xs ov-subheading font-medium">Sub heading</span>
             </div>
           </div>
@@ -4734,7 +5007,7 @@ function ThemeCard({
         </div>
         <div>
           <div className="text-xs font-semibold" style={{ color: swatches[2] }}>{name}</div>
-          <div className="text-[10px] opacity-70" style={{ color: swatches[2] }}>{mood}</div>
+          <div className="text-[0.625rem] opacity-70" style={{ color: swatches[2] }}>{mood}</div>
         </div>
       </div>
     </button>
@@ -4760,8 +5033,71 @@ function IconPackCard({
       <span className={`flex h-7 w-7 items-center justify-center ${pack.chipClass}`}>
         <Sparkles className="w-3.5 h-3.5" />
       </span>
-      <span className="text-[10px] font-medium leading-tight text-center truncate w-full">{pack.name}</span>
+      <span className="text-[0.625rem] font-medium leading-tight text-center truncate w-full">{pack.name}</span>
     </button>
+  );
+}
+
+function ChoiceRow<T extends string>({
+  label,
+  options,
+  value,
+  onChange,
+}: {
+  label: string;
+  options: readonly { id: T; label: string }[];
+  value: T;
+  onChange: (id: T) => void;
+}) {
+  return (
+    <div className="space-y-1.5">
+      <div className="text-xs font-medium">{label}</div>
+      <div role="group" aria-label={label} className="grid grid-cols-2 gap-1.5 sm:flex sm:flex-wrap">
+        {options.map((o) => (
+          <button
+            key={o.id}
+            type="button"
+            aria-pressed={value === o.id}
+            onClick={() => onChange(o.id)}
+            className={`min-h-9 rounded-full border px-3 text-xs font-medium transition-colors ${
+              value === o.id ? "border-primary bg-primary text-primary-foreground" : "bg-background text-foreground hover:bg-muted"
+            }`}
+          >
+            {o.label}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function DisplayPanel() {
+  const userId = accessStore.getCurrentUserId();
+  const [prefs, setPrefs] = useState<DisplayPrefs>(defaultDisplay);
+
+  useEffect(() => {
+    setPrefs(getDisplay(userId));
+  }, [userId]);
+
+  const update = (patch: Partial<DisplayPrefs>) => {
+    const next = { ...prefs, ...patch };
+    setPrefs(next);
+    setDisplay(userId, next);
+  };
+
+  return (
+    <section className="bg-card border rounded-2xl p-4 space-y-3">
+      <div className="flex items-start justify-between gap-2">
+        <div>
+          <h3 className="text-sm font-semibold">View &amp; text size</h3>
+          <p className="text-xs text-muted-foreground">Your own choice, saved on this device.</p>
+        </div>
+        <Button size="sm" variant="ghost" className="h-7 text-xs" onClick={() => update(defaultDisplay)}>Reset</Button>
+      </div>
+      <ChoiceRow label="App view" options={APP_VIEWS} value={prefs.view} onChange={(view) => update({ view })} />
+      <ChoiceRow label="Font" options={APP_FONTS} value={prefs.font} onChange={(font) => update({ font })} />
+      <ChoiceRow label="Text size" options={TEXT_SIZES} value={prefs.textSize} onChange={(textSize) => update({ textSize })} />
+    </section>
   );
 }
 
@@ -4830,6 +5166,10 @@ function SettingsPanel({
       <section className="bg-card border rounded-2xl p-4">
         <AccessControl currentUser={currentUser} onChanged={onAccessChanged} />
       </section>
+
+      <DisplayPanel />
+
+      {currentUser?.role === "Super Admin" && <SystemMonitor />}
 
       {allow("setting.theme") && <ThemePanel />}
 
@@ -4907,7 +5247,7 @@ function SettingsPanel({
       )}
 
 
-      <p className="text-[10px] text-center text-muted-foreground pt-2">OptiVisit · data stored locally on this device · all dates and times in PKT (GMT+5)</p>
+      <p className="text-[0.625rem] text-center text-muted-foreground pt-2">OptiVisit · data stored locally on this device · all dates and times in PKT (GMT+5)</p>
     </div>
   );
 }
@@ -5118,7 +5458,7 @@ function VisitsTab({
         {open && (
           <div className="rounded-xl border bg-card p-3">
             <div className="mb-1 flex items-center justify-between">
-              <span className="text-[11px] text-muted-foreground">Pick whose visits and shops to show</span>
+              <span className="text-[0.6875rem] text-muted-foreground">Pick whose visits and shops to show</span>
               <div className="flex items-center gap-1">
                 <Button size="sm" variant="ghost" className="h-7 text-xs" disabled={isAll} onClick={() => onPickedChange(allKeys)}>Check all</Button>
                 <Button size="sm" variant="ghost" className="h-7 text-xs" disabled={noneSelected} onClick={() => onPickedChange([])}>Uncheck all</Button>
@@ -5131,7 +5471,7 @@ function VisitsTab({
                   <label className="flex cursor-pointer items-center gap-2 py-2 text-sm">
                     <Checkbox checked={selected.includes(r.key)} onCheckedChange={() => toggle(r.key)} />
                     <span className="min-w-0 flex-1 truncate">{r.label}</span>
-                    <span className="shrink-0 text-[11px] text-muted-foreground tabular-nums">
+                    <span className="shrink-0 text-[0.6875rem] text-muted-foreground tabular-nums">
                       {r.shops} shop{r.shops === 1 ? "" : "s"} · {r.visits} visit{r.visits === 1 ? "" : "s"}
                     </span>
                   </label>
@@ -5151,9 +5491,9 @@ function VisitsTab({
             { label: "Coverage", value: `${coverage.coveragePct}%`, hint: "of shops visited", tone: "" },
           ].map((kpi) => (
             <div key={kpi.label} className="rounded-xl border bg-card px-3 py-2.5">
-              <dt className="text-[11px] font-medium text-muted-foreground">{kpi.label}</dt>
+              <dt className="text-[0.6875rem] font-medium text-muted-foreground">{kpi.label}</dt>
               <dd className={`text-2xl font-semibold leading-tight tabular-nums ${kpi.tone}`}>{kpi.value}</dd>
-              <dd className="truncate text-[11px] text-muted-foreground">{kpi.hint}</dd>
+              <dd className="truncate text-[0.6875rem] text-muted-foreground">{kpi.hint}</dd>
             </div>
           ))}
         </dl>
@@ -5177,7 +5517,7 @@ function VisitsTab({
             >
               {t.icon}
               {t.label}
-              <span className="rounded-full bg-muted px-1.5 text-[11px] tabular-nums text-muted-foreground">{t.count}</span>
+              <span className="rounded-full bg-muted px-1.5 text-[0.6875rem] tabular-nums text-muted-foreground">{t.count}</span>
             </button>
           ))}
         </div>
@@ -5219,7 +5559,7 @@ type ShopSortKey = "name" | "visits" | "last";
 type ShopGroupBy = "none" | "city" | "visits";
 
 const SHOP_ROW_GRID =
-  "grid grid-cols-[minmax(0,1fr)_3.5rem_2.5rem] sm:grid-cols-[minmax(0,1fr)_5rem_6.5rem_5.5rem] items-center gap-x-3";
+  "grid grid-cols-[minmax(0,1fr)_3.5rem_2.5rem] sm:grid-cols-[minmax(0,1fr)_5rem_6.5rem_5.5rem] lg:grid-cols-[minmax(0,2fr)_minmax(0,1.5fr)_minmax(0,1.1fr)_minmax(0,1fr)_9.5rem_3rem_4rem_5.5rem] items-center gap-x-3 gap-y-0.5 lg:gap-x-2";
 
 function formatShortDate(isoDate: string) {
   const d = new Date(`${isoDate}T00:00:00`);
@@ -5360,7 +5700,7 @@ function SalesmanVisitLog({
       type="button"
       onClick={() => toggleSort(key)}
       aria-label={`Sort by ${label.toLowerCase()}`}
-      className={`min-h-8 items-center gap-1 text-[11px] font-medium text-muted-foreground transition-colors hover:text-foreground ${className}`}
+      className={`min-h-8 items-center gap-1 text-[0.6875rem] font-medium text-muted-foreground transition-colors hover:text-foreground ${className}`}
     >
       {label}
       {sort.key === key
@@ -5372,6 +5712,9 @@ function SalesmanVisitLog({
   const tableHead = (
     <div className={`${SHOP_ROW_GRID} border-b bg-muted/40 px-3`}>
       {sortHeader("name", "Shop")}
+      {["City · Area", "Salesman", "Purpose", "Outcome"].map((label) => (
+        <span key={label} className="hidden text-[0.6875rem] font-medium text-muted-foreground lg:block">{label}</span>
+      ))}
       {sortHeader("visits", "Visits", "inline-flex justify-self-center")}
       {sortHeader("last", "Last visit", "hidden sm:inline-flex")}
       <span aria-hidden="true" />
@@ -5390,44 +5733,62 @@ function SalesmanVisitLog({
     const lastRecord = latestVisitRecord.get(r.id);
     const lastText = last ? formatShortDate(last) : "Never";
     const salesmanName = salesmanNameById.get(r.salesmanId ?? "") ?? "Unassigned";
-    const detail = [normalizeCity(r.city || ""), r.area, salesmanName, r.category].filter(Boolean).join(" · ");
+    const lastBy = lastRecord ? lastRecord.salesman || "Unassigned" : "";
+    // The shop's own city and area; "order-*" lines the cells up as one row on desktop.
     return (
       <li key={r.id} className={`${SHOP_ROW_GRID} px-3 py-2 transition-colors hover:bg-muted/40`}>
-        <div className="min-w-0">
-          <div className="truncate text-sm font-medium">{r.name}</div>
-          <div className="truncate text-[11px] text-muted-foreground">
-            {detail}
-            <span className="sm:hidden"> · {last ? `Last ${lastText}` : "Never visited"}</span>
-          </div>
-          {lastRecord && (
-            <div className="truncate text-[10px] text-muted-foreground/90">
-              Last visit by {lastRecord.salesman || "Unassigned"}
-            </div>
-          )}
+        <div className="order-1 flex min-w-0 items-center gap-1.5">
+          <span className="truncate text-sm font-medium" title={r.name}>{r.name}</span>
+          {r.category && <CategoryBadge category={r.category} />}
         </div>
         <button
           type="button"
           onClick={() => setCountTarget(r)}
           title="View visit dates"
           aria-label={`${n} visit${n === 1 ? "" : "s"} for ${r.name} ${periodLabel}; view dates`}
-          className={`min-h-8 min-w-10 justify-self-center rounded-full border px-2.5 text-xs font-semibold tabular-nums transition-opacity hover:opacity-80 ${pill}`}
+          className={`order-2 min-h-8 min-w-10 justify-self-center rounded-full border px-2.5 text-xs font-semibold tabular-nums transition-opacity hover:opacity-80 lg:order-6 ${pill}`}
         >
           {n}
         </button>
-        <span className={`hidden text-xs tabular-nums sm:block ${last ? "text-muted-foreground" : "text-muted-foreground/60"}`}>
+        <span className={`order-3 hidden text-xs tabular-nums sm:block lg:order-7 ${last ? "text-muted-foreground" : "text-muted-foreground/60"}`}>
           {lastText}
         </span>
-        {canCreate && (
+        {canCreate ? (
           <Button
             size="sm"
             variant="outline"
-            className="h-9 w-9 justify-self-end px-0 text-xs sm:w-auto sm:px-2.5"
+            className="order-4 h-9 w-9 justify-self-end px-0 text-xs sm:w-auto sm:px-2.5 lg:order-8"
             onClick={() => setTarget(r)}
             aria-label={`Record visit for ${r.name}`}
           >
             <Plus className="w-3.5 h-3.5 sm:mr-1" /> <span className="hidden sm:inline">Record</span>
           </Button>
+        ) : (
+          <span className="order-4 lg:order-8" aria-hidden="true" />
         )}
+        <div className="order-5 col-span-full flex min-w-0 items-center gap-1.5 text-[0.6875rem] text-muted-foreground lg:contents">
+          <PlaceText city={visitCity(undefined, r)} area={visitArea(undefined, r)} className="lg:order-2" />
+          <span className="lg:hidden">·</span>
+          <div className="min-w-0 lg:order-3">
+            <div className="truncate" title="Assigned salesman">{salesmanName}</div>
+            {lastBy && <div className="hidden truncate text-[0.625rem] lg:block">Last visit by {lastBy}</div>}
+          </div>
+        </div>
+        <div className="order-6 col-span-full flex min-w-0 items-center gap-1.5 text-[0.6875rem] text-muted-foreground lg:contents">
+          <span className={`order-2 truncate lg:order-4 ${lastRecord ? "" : "hidden lg:block"}`}>
+            {lastRecord ? lastRecord.purpose || "Visit" : "—"}
+          </span>
+          <span className={`order-1 shrink-0 lg:order-5 ${lastRecord ? "" : "hidden lg:block"}`}>
+            {lastRecord ? <OutcomeBadge outcome={lastRecord.outcome} /> : "—"}
+          </span>
+          <span className="order-3 truncate lg:hidden">
+            {lastRecord ? (
+              <>
+                <span className="sm:hidden">· {lastText} </span>· by {lastBy}
+              </>
+            ) : "Never visited"}
+          </span>
+        </div>
       </li>
     );
   };
@@ -5470,7 +5831,7 @@ function SalesmanVisitLog({
       {groupBy === "visits" && (
         <fieldset className="flex flex-wrap items-center gap-x-4 gap-y-2">
           <legend className="sr-only">Number of visits</legend>
-          <span className="text-[11px] font-medium text-muted-foreground">Show shops with</span>
+          <span className="text-[0.6875rem] font-medium text-muted-foreground">Show shops with</span>
           {VISIT_COUNT_BUCKETS.map((bucket) => (
             <label key={bucket} className="flex items-center gap-1.5 text-xs cursor-pointer">
               <Checkbox checked={visitBuckets.includes(bucket)} onCheckedChange={() => toggleVisitBucket(bucket)} />
@@ -5521,7 +5882,7 @@ function SalesmanVisitLog({
                       <MapPin className="w-3.5 h-3.5 shrink-0 text-muted-foreground" />
                       <span className="truncate">{g.city}</span>
                     </span>
-                    <span className="flex shrink-0 items-center gap-2 text-[11px] tabular-nums text-muted-foreground">
+                    <span className="flex shrink-0 items-center gap-2 text-[0.6875rem] tabular-nums text-muted-foreground">
                       <span
                         className="hidden h-1.5 w-24 overflow-hidden rounded-full bg-muted sm:flex"
                         title={`${g.multiple} visited 2+ times, ${g.single} visited once, ${g.notVisited} not visited`}
@@ -5546,7 +5907,7 @@ function SalesmanVisitLog({
       )}
 
       {shownCount > 0 && (
-        <p className="text-[11px] text-muted-foreground">
+        <p className="text-[0.6875rem] text-muted-foreground">
           {shownCount} of {scopedRetailers.length} shop{scopedRetailers.length === 1 ? "" : "s"} · visit counts are {periodLabel} · tap a count to see the dates
         </p>
       )}
@@ -5577,9 +5938,13 @@ function SalesmanVisitLog({
                 <li key={visit.id} className="px-3 py-2.5 flex items-center justify-between gap-2">
                   <div className="min-w-0">
                     <div className="text-sm font-medium">{localDateFromKey(appDateKey(visit.date)).toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short", year: "numeric" })}</div>
-                    <div className="text-[11px] text-muted-foreground truncate">{visit.salesman || "Unassigned"} · {visit.purpose}</div>
+                    <PlaceText city={visitCity(visit, countTarget ?? undefined)} area={visitArea(visit, countTarget ?? undefined)} />
+                    <div className="text-[0.6875rem] text-muted-foreground truncate">{visit.salesman || "Unassigned"} · {visit.purpose}</div>
                   </div>
-                  <StatusBadge status={visit.visitStatus} />
+                  <div className="flex shrink-0 flex-col items-end gap-1">
+                    <StatusBadge status={visit.visitStatus} />
+                    <OutcomeBadge outcome={visit.outcome} />
+                  </div>
                 </li>
               ))}
             </ul>

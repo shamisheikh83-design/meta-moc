@@ -175,7 +175,8 @@
     color: var(--color-foreground);
     min-width: 320px;
     -webkit-tap-highlight-color: transparent;
-    font-family: var(--font-sans);
+    /* --ov-font is the user's choice in Settings > View & text size. */
+    font-family: var(--ov-font, var(--font-sans));
     font-feature-settings: "cv11", "ss01";
     -webkit-font-smoothing: antialiased;
   }
@@ -190,7 +191,8 @@
 
   @media (max-width: 767px) {
     input, textarea, select, [role="combobox"] {
-      font-size: 16px;
+      /* never under 16px (iOS zooms in), larger when the user picks a larger text size */
+      font-size: max(16px, 1rem);
     }
 
     [role="dialog"] {

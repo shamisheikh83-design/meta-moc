@@ -449,7 +449,7 @@ export function PinGate({ onUnlock }: { onUnlock: () => void }) {
                     </label>
                     {remember && (
                       <div className="animate-in fade-in-0 slide-in-from-top-1 duration-200">
-                        <p className="text-center text-[11px] text-muted-foreground mb-1.5">For how long?</p>
+                        <p className="text-center text-[0.6875rem] text-muted-foreground mb-1.5">For how long?</p>
                         <div className="flex flex-wrap justify-center gap-1.5">
                           {REMEMBER_DURATIONS.map((d) => (
                             <button
@@ -555,7 +555,7 @@ export function PinGate({ onUnlock }: { onUnlock: () => void }) {
 
             {error && (
               <p role="alert" aria-live="polite" className="mt-5 flex items-center gap-2 rounded-xl bg-destructive/10 text-destructive text-sm px-3 py-2.5">
-                <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-destructive/15 text-[11px] font-bold">!</span>
+                <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-destructive/15 text-[0.6875rem] font-bold">!</span>
                 {error}
               </p>
             )}
@@ -575,7 +575,7 @@ export function PinGate({ onUnlock }: { onUnlock: () => void }) {
             )}
           </div>
 
-          <p className="flex items-center justify-center gap-1.5 text-[11px] text-muted-foreground text-center mt-4">
+          <p className="flex items-center justify-center gap-1.5 text-[0.6875rem] text-muted-foreground text-center mt-4">
             <Lock className="w-3 h-3" /> Meta Opti Connect · Secure field visit tracking
           </p>
           </div>
