@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, createContext, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -8,18 +8,21 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger, DialogFooter } from "@/components/ui/dialog";
 import { Badge } from "@/components/ui/badge";
 import { Checkbox } from "@/components/ui/checkbox";
-import { Calendar } from "@/components/ui/calendar";
+import { Calendar, CalendarDayButton } from "@/components/ui/calendar";
 import { store, uid, hashPin, VISIT_STATUSES, OUTCOMES, VISIT_PURPOSES, SHOP_CATEGORIES, VISIT_ACTIVITIES, LENS_MAIN_CATEGORIES, LENS_MATERIALS, LENS_COATINGS, type Visit, type Retailer, type Salesman, type Product, type VisitPlan, type VisitStatus, type Outcome, type ShopCategory, type VisitActivity, type LensCoating, type CustomCategories } from "@/lib/optivisit-store";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { THEME_PALETTE, THEME_PRESETS, NO_FILL, getTheme, setTheme, applyTheme, defaultTheme, type AppTheme, ICON_PACKS, DEFAULT_ICON_PACK, getIconPack, type IconPack } from "@/lib/optivisit-theme";
 import { Switch } from "@/components/ui/switch";
 import { APP_FONTS, APP_VIEWS, TEXT_SIZES, applyDisplay, defaultDisplay, getDisplay, setDisplay, type DisplayPrefs } from "@/lib/optivisit-display";
 import { startPresence } from "@/lib/optivisit-presence";
+import { closeTopOverlay, guardBackButton } from "@/lib/optivisit-back";
+import { eraseData } from "@/lib/optivisit-db";
 
-import { LayoutDashboard, ClipboardList, BarChart3, Store, Settings as SettingsIcon, Plus, Trash2, LogOut, MapPin, Phone, User, Users, Calendar as CalendarIcon, Check, X, Pencil, Upload, ChevronDown, Search, ArrowUpDown, TrendingUp, TrendingDown, Minus, Target, Lock, AlertTriangle, Clock, AlertCircle, RotateCcw, Package, ChevronsUpDown, Building2, ThumbsUp, Repeat2, CalendarDays, Download, Sparkles, ListChecks, SlidersHorizontal, ArrowLeftRight } from "lucide-react";
+import { LayoutDashboard, ClipboardList, BarChart3, Store, Settings as SettingsIcon, Plus, Trash2, LogOut, MapPin, Phone, User, Users, Calendar as CalendarIcon, Check, X, Pencil, Upload, ChevronDown, Search, ArrowUpDown, TrendingUp, TrendingDown, Minus, Target, Lock, AlertTriangle, Clock, AlertCircle, RotateCcw, Package, ChevronsUpDown, Building2, ThumbsUp, Repeat2, CalendarDays, Download, Sparkles, ListChecks, SlidersHorizontal, ArrowLeftRight, ALargeSmall, ChevronRight } from "lucide-react";
 import { toast } from "sonner";
 import { AccessControl } from "./AccessControl";
 import { OnlineUsers } from "./OnlineUsers";
+import { useOnSync } from "./useOnSync";
 import { SystemMonitor } from "./SystemMonitor";
 import { accessStore, can, scopedSalesmanIds, isScopedRole, matchSuperUserPin, canSeeOnlineUsers, type AppUser } from "@/lib/optivisit-access";
 import { addDaysToDateKey, addMonthsToMonthKey, appDateKey, appDayStartMs, appHour, appMonthKey, appTimestampOnDate, formatAppDate, formatAppDateTime, formatAppTime, localDateFromKey } from "@/lib/app-time";
@@ -39,6 +42,13 @@ export function OptiVisitApp({ onLock }: { onLock: () => void }) {
   const visitFilterUserKey = currentUser?.id ?? "owner";
   const [accessVersion, setAccessVersion] = useState(0);
 
+  // Tabs visited, newest last: where Back leads.
+  const tabTrail = useRef<Tab[]>([]);
+  const openTab = (next: Tab) => {
+    if (next !== tab) tabTrail.current = [...tabTrail.current.slice(-19), tab];
+    setTab(next);
+  };
+
   const loadUser = () => {
     const id = accessStore.getCurrentUserId();
     const user = id ? (accessStore.getUsers().find((u) => u.id === id) ?? null) : null;
@@ -48,13 +58,15 @@ export function OptiVisitApp({ onLock }: { onLock: () => void }) {
     setAccessVersion((v) => v + 1);
   };
 
-  useEffect(() => {
+  const loadData = () => {
     setVisits(store.getVisits());
     setRetailers(store.getRetailers());
     setSalesmen(store.getSalesmen());
     setProducts(store.getProducts());
     loadUser();
-  }, []);
+  };
+  useEffect(loadData, []);
+  useOnSync(loadData);
 
   // Everyone signed in is announced, whether or not they may see the list themselves.
   useEffect(() => {
@@ -72,6 +84,18 @@ export function OptiVisitApp({ onLock }: { onLock: () => void }) {
     if (!visibleTabs.includes(tab)) setTab(visibleTabs[0] ?? "settings");
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [accessVersion]);
+
+  // Back closes what is open, then walks back through the tabs. It never leaves the app.
+  const onBack = useRef(() => {});
+  onBack.current = () => {
+    if (closeTopOverlay()) return;
+    let previous = tabTrail.current.pop();
+    while (previous && (previous === tab || !visibleTabs.includes(previous))) previous = tabTrail.current.pop();
+    const target = previous ?? visibleTabs[0];
+    if (target && target !== tab) return setTab(target);
+    toast("Back keeps you in the app", { id: "ov-back", description: "To sign out, use the sign-out icon at the top." });
+  };
+  useEffect(() => guardBackButton(() => onBack.current()), []);
 
   const scopeIds = scopedSalesmanIds(currentUser);
   const visibleRetailers = useMemo(() => {
@@ -108,7 +132,7 @@ export function OptiVisitApp({ onLock }: { onLock: () => void }) {
 
   return (
     <div className="min-h-screen bg-background pb-[calc(5.5rem+env(safe-area-inset-bottom))] md:pb-8">
-      <Tabs value={tab} onValueChange={(v) => setTab(v as Tab)}>
+      <Tabs value={tab} onValueChange={(v) => openTab(v as Tab)}>
         <header className="sticky top-0 z-20 ov-toolbar shadow-sm">
           <div className="max-w-6xl mx-auto px-3 sm:px-4 h-14 md:h-16 grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2 sm:gap-3 md:flex md:justify-between">
             <div className="flex min-w-0 items-center gap-2">
@@ -1403,9 +1427,11 @@ function VisitDialog({
   const [outcomeReason, setOutcomeReason] = useState("");
   const [notes, setNotes] = useState("");
 
+  const [syncVersion, setSyncVersion] = useState(0);
+  useOnSync(() => setSyncVersion((v) => v + 1));
   const salesmenList = useMemo(
     () => store.getSalesmen().slice().sort((a, b) => a.name.localeCompare(b.name)),
-    []
+    [syncVersion]
   );
 
   const filteredRetailers = useMemo(() => {
@@ -2588,6 +2614,42 @@ function addDaysISO(dateStr: string, days: number) {
   return toISODateStr(d);
 }
 
+/** What a calendar cell says about that day's plan. */
+type PlanDayInfo = { total: number; done: number; late: boolean };
+const PlanDaysContext = createContext<Map<string, PlanDayInfo>>(new Map());
+
+const PLAN_TONE = {
+  planned: "bg-primary/10 text-primary",
+  done: "bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300",
+  late: "bg-rose-100 text-rose-700 dark:bg-rose-950 dark:text-rose-300",
+  extra: "bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300",
+};
+
+/** A calendar day with the number of shops planned, coloured by how the day went. */
+function PlanDayButton({ children, ...props }: React.ComponentProps<typeof CalendarDayButton>) {
+  const info = useContext(PlanDaysContext).get(toISODateStr(props.day.date));
+  const shown = info && !props.modifiers.outside ? info : undefined;
+  const tone = !shown
+    ? ""
+    : props.modifiers.selected
+      ? "bg-primary-foreground text-primary"
+      : shown.done === shown.total ? PLAN_TONE.done : shown.late ? PLAN_TONE.late : PLAN_TONE.planned;
+  return (
+    <CalendarDayButton {...props} title={shown ? `${shown.total} planned, ${shown.done} visited` : undefined}>
+      {children}
+      {shown && (
+        <span className={`min-w-5 rounded-full px-1.5 py-px !text-[0.625rem] font-semibold leading-tight tabular-nums !opacity-100 ${tone}`}>
+          {shown.total}
+        </span>
+      )}
+    </CalendarDayButton>
+  );
+}
+
+const shopCount = (n: number) => `${n} shop${n === 1 ? "" : "s"}`;
+const planDate = (iso: string, options: Intl.DateTimeFormatOptions) => new Date(`${iso}T00:00:00`).toLocaleDateString(undefined, options);
+const shopPlace = (r?: Retailer) => [r?.area, r?.city].filter(Boolean).join(", ");
+
 function Planner({
   retailers,
   salesmen,
@@ -2605,34 +2667,51 @@ function Planner({
     : salesmen;
 
   const [salesmanId, setSalesmanId] = useState<string>(linkedSalesmen[0]?.id ?? "");
-  const [plans, setPlans] = useState<VisitPlan[]>([]);
+  const [plans, setPlans] = useState<VisitPlan[]>(() => store.getPlans());
   const [selectedDate, setSelectedDate] = useState<Date>(() => localDateFromKey(appDateKey()));
-  const [mode, setMode] = useState<"create" | "view" | "past-empty">("create");
-  const [draftIds, setDraftIds] = useState<string[]>([]);
-  const [selectedPlanItems, setSelectedPlanItems] = useState<string[]>([]);
+  const [month, setMonth] = useState<Date>(() => localDateFromKey(appDateKey()));
+  /** Choosing shops for a day that already has a plan. A day without one always shows the choices. */
+  const [picking, setPicking] = useState(false);
+  /** Ticking shops in order to remove them. */
+  const [removing, setRemoving] = useState(false);
+  const [toRemove, setToRemove] = useState<string[]>([]);
   const [search, setSearch] = useState("");
   const [wipeOpen, setWipeOpen] = useState(false);
-  /** ISO date of the plan whose shops are shown in the tile popup. */
-  const [tileOpenDate, setTileOpenDate] = useState<string | null>(null);
   /** Shop the user tried to add while it is already planned within the next 7 days. */
   const [conflict, setConflict] = useState<{ retailer: Retailer; clashes: VisitPlan[] } | null>(null);
+  const dayRef = useRef<HTMLElement>(null);
 
   // Only a Super User may clear the whole planner (no users set up yet = owner mode, which has full rights).
   const isSuperUser = !currentUser || currentUser.role === "Super Admin";
 
-  useEffect(() => {
-    setPlans(store.getPlans());
-  }, []);
+  useOnSync(() => setPlans(store.getPlans()));
+
+  const resetDayView = () => {
+    setPicking(false);
+    setRemoving(false);
+    setToRemove([]);
+    setSearch("");
+  };
+
+  const handleSelectSalesman = (id: string) => {
+    setSalesmanId(id);
+    resetDayView();
+  };
 
   useEffect(() => {
-    if (!salesmanId && linkedSalesmen[0]) setSalesmanId(linkedSalesmen[0].id);
+    // Pick one at the start, and move on if the picked one has since been removed or unlinked.
+    const first = linkedSalesmen[0];
+    if (!first || linkedSalesmen.some((s) => s.id === salesmanId)) return;
+    handleSelectSalesman(first.id);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [linkedSalesmen.map((s) => s.id).join(",")]);
 
   const todayStart = useMemo(() => localDateFromKey(appDateKey()), []);
+  const todayISO = toISODateStr(todayStart);
   const selectedDateStr = toISODateStr(selectedDate);
   const isPast = selectedDate < todayStart;
 
+  const knownRetailers = useMemo(() => new Map(retailers.map((r) => [r.id, r])), [retailers]);
   const salesmanRetailers = useMemo(
     () => retailers.filter((r) => r.salesmanId === salesmanId).sort((a, b) => a.name.localeCompare(b.name)),
     [retailers, salesmanId]
@@ -2644,253 +2723,210 @@ function Planner({
     return salesmanRetailers.filter((r) => [r.name, r.city, r.area].some((s) => (s || "").toLowerCase().includes(q)));
   }, [salesmanRetailers, search]);
 
-  const planFor = (date: string, sId: string, list: VisitPlan[] = plans) => list.find((p) => p.date === date && p.salesmanId === sId);
+  const myPlans = useMemo(() => plans.filter((p) => p.salesmanId === salesmanId), [plans, salesmanId]);
+  const plan = myPlans.find((p) => p.date === selectedDateStr);
+  /** Shops ticked on the selected day: always exactly what is saved. */
+  const plannedIds = plan?.retailerIds ?? [];
+  const showPicker = !isPast && (picking || !plan);
+  const doneCount = plannedIds.filter((id) => plan?.status?.[id]?.doneAt).length;
+  const missedCount = plannedIds.filter((id) => !plan?.status?.[id]?.doneAt && (isPast || plan?.status?.[id]?.missed)).length;
+  const removeIds = toRemove.filter((id) => plannedIds.includes(id));
 
-  const modeFor = (dateStr: string, sId: string, past: boolean, list: VisitPlan[] = plans): typeof mode => {
-    const existing = planFor(dateStr, sId, list);
-    if (existing) return "view";
-    return past ? "past-empty" : "create";
-  };
-
-  const applyDateSelection = (d: Date | undefined, sId: string) => {
-    if (!d) return;
-    const dateStr = toISODateStr(d);
-    if (dateStr === toISODateStr(selectedDate) && sId === salesmanId) return;
+  const showDate = (d: Date) => {
+    setMonth(d);
+    if (toISODateStr(d) === selectedDateStr) return;
     setSelectedDate(d);
-    setDraftIds([]);
-    setSelectedPlanItems([]);
-    setSearch("");
-    const past = d < todayStart;
-    setMode(modeFor(dateStr, sId, past));
+    resetDayView();
   };
 
-  const handleSelectDate = (d: Date | undefined) => applyDateSelection(d, salesmanId);
-
-  const handleSelectSalesman = (id: string) => {
-    setSalesmanId(id);
-    setDraftIds([]);
-    setSelectedPlanItems([]);
-    setMode(modeFor(selectedDateStr, id, isPast));
+  /** From the lists beside the calendar: open the day, and bring it into view on a narrow screen. */
+  const openFromList = (iso: string) => {
+    showDate(new Date(`${iso}T00:00:00`));
+    if (!window.matchMedia("(min-width: 768px)").matches) dayRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
   };
 
-  const toggleRetailer = (retailerId: string) => {
-    if (mode !== "create" || isPast || !salesmanId) return;
-    if (!draftIds.includes(retailerId)) {
-      // Adding a shop: warn first when it is already planned within the next 7 days.
-      const clashes = conflictsFor(retailerId, selectedDateStr);
-      if (clashes.length > 0) {
-        const retailer = retailers.find((r) => r.id === retailerId);
-        if (retailer) {
-          setConflict({ retailer, clashes });
-          return;
-        }
-      }
-      commitAddRetailer(retailerId, false);
-      return;
-    }
-    const next = draftIds.filter((id) => id !== retailerId);
-    setDraftIds(next);
+  const savePlans = (next: VisitPlan[]) => {
+    store.setPlans(next);
+    setPlans(next);
+  };
 
+  /** Changes the selected plan (date + salesman). A plan left with no shops is removed. */
+  const updateCurrentPlan = (updater: (p: VisitPlan) => VisitPlan) => {
     const all = store.getPlans();
-    const existingIdx = all.findIndex((p) => p.date === selectedDateStr && p.salesmanId === salesmanId);
-    let nextAll: VisitPlan[];
-    if (next.length === 0) {
-      nextAll = existingIdx === -1 ? all : all.filter((_, i) => i !== existingIdx);
-    } else if (existingIdx === -1) {
-      nextAll = [
-        { id: uid(), date: selectedDateStr, salesmanId, retailerIds: next, status: {}, createdAt: new Date().toISOString(), createdByUserId: currentUser?.id },
-        ...all,
-      ];
-    } else {
-      nextAll = all.map((p, i) => (i === existingIdx ? { ...p, retailerIds: next } : p));
-    }
-    store.setPlans(nextAll);
-    setPlans(nextAll);
+    const idx = all.findIndex((p) => p.date === selectedDateStr && p.salesmanId === salesmanId);
+    if (idx === -1) return;
+    const updated = updater(all[idx]);
+    savePlans(updated.retailerIds.length ? all.map((p, i) => (i === idx ? updated : p)) : all.filter((_, i) => i !== idx));
   };
 
-  /** Adds a shop to the current date's plan. `additional` flags it as an extra visit added despite a nearby plan. */
+  const withoutShops = (p: VisitPlan, ids: string[]): VisitPlan => {
+    const status = { ...p.status };
+    ids.forEach((id) => delete status[id]);
+    return { ...p, retailerIds: p.retailerIds.filter((id) => !ids.includes(id)), status };
+  };
+
+  /** Adds a shop to the selected day. `additional` flags it as an extra visit added despite a nearby plan. */
   const commitAddRetailer = (retailerId: string, additional: boolean) => {
-    if (draftIds.includes(retailerId)) return;
-    const next = [...draftIds, retailerId];
-    setDraftIds(next);
-
     const all = store.getPlans();
-    const existingIdx = all.findIndex((p) => p.date === selectedDateStr && p.salesmanId === salesmanId);
-    let nextAll: VisitPlan[];
-    if (existingIdx === -1) {
-      nextAll = [
+    const existing = all.find((p) => p.date === selectedDateStr && p.salesmanId === salesmanId);
+    if (existing?.retailerIds.includes(retailerId)) return;
+    // Stay on the choices, so more shops can be ticked.
+    setPicking(true);
+    if (!existing) {
+      savePlans([
         {
           id: uid(),
           date: selectedDateStr,
           salesmanId,
-          retailerIds: next,
+          retailerIds: [retailerId],
           status: additional ? { [retailerId]: { additional: true } } : {},
           createdAt: new Date().toISOString(),
           createdByUserId: currentUser?.id,
         },
         ...all,
-      ];
-    } else {
-      nextAll = all.map((p, i) => {
-        if (i !== existingIdx) return p;
-        const status = { ...p.status };
-        if (additional) status[retailerId] = { ...status[retailerId], additional: true };
-        return { ...p, retailerIds: next, status };
-      });
+      ]);
+      return;
     }
-    store.setPlans(nextAll);
-    setPlans(nextAll);
+    const status = { ...existing.status };
+    if (additional) status[retailerId] = { ...status[retailerId], additional: true };
+    savePlans(all.map((p) => (p === existing ? { ...p, retailerIds: [...p.retailerIds, retailerId], status } : p)));
   };
 
   /** Plans of this salesman where the shop is already set within 7 days of `dateStr` (before or after). */
   const conflictsFor = (retailerId: string, dateStr: string) => {
     const from = addDaysISO(dateStr, -7);
     const until = addDaysISO(dateStr, 7);
-    return plans.filter(
-      (p) => p.salesmanId === salesmanId && p.date !== dateStr && p.date >= from && p.date <= until && p.retailerIds.includes(retailerId)
-    );
+    return myPlans.filter((p) => p.date !== dateStr && p.date >= from && p.date <= until && p.retailerIds.includes(retailerId));
   };
 
-  /** Ticks / unticks a shop as done from any plan (tile popup or day card). */
-  const togglePlanDoneById = (planId: string, retailerId: string) => {
-    const nextAll = store.getPlans().map((p) => {
-      if (p.id !== planId) return p;
+  const toggleRetailer = (retailerId: string) => {
+    if (isPast || !salesmanId) return;
+    if (plannedIds.includes(retailerId)) {
+      setPicking(true);
+      updateCurrentPlan((p) => withoutShops(p, [retailerId]));
+      return;
+    }
+    // Adding a shop: warn first when it is already planned within the next 7 days.
+    const clashes = conflictsFor(retailerId, selectedDateStr);
+    const retailer = knownRetailers.get(retailerId);
+    if (clashes.length > 0 && retailer) {
+      setConflict({ retailer, clashes });
+      return;
+    }
+    commitAddRetailer(retailerId, false);
+  };
+
+  const toggleDone = (retailerId: string) =>
+    updateCurrentPlan((p) => {
       const status = { ...p.status };
-      const cur = status[retailerId];
-      if (cur?.doneAt) {
-        const rest = { ...cur };
-        delete rest.doneAt;
-        if (rest.missed || rest.additional) status[retailerId] = rest;
-        else delete status[retailerId];
-      } else {
-        status[retailerId] = { ...cur, doneAt: new Date().toISOString() };
-      }
+      const { doneAt, missed, ...rest } = status[retailerId] ?? {};
+      if (!doneAt) status[retailerId] = { ...rest, doneAt: new Date().toISOString() };
+      else if (rest.additional) status[retailerId] = rest;
+      else delete status[retailerId];
       return { ...p, status };
     });
-    store.setPlans(nextAll);
-    setPlans(nextAll);
-  };
-
-  /** Mutates the currently-selected plan (date + salesman). Removes the plan entirely if it ends up with no retailers. */
-  const updateCurrentPlan = (updater: (p: VisitPlan) => VisitPlan | null) => {
-    const all = store.getPlans();
-    const idx = all.findIndex((p) => p.date === selectedDateStr && p.salesmanId === salesmanId);
-    if (idx === -1) return;
-    const updated = updater(all[idx]);
-    const nextAll = updated ? all.map((p, i) => (i === idx ? updated : p)) : all.filter((_, i) => i !== idx);
-    store.setPlans(nextAll);
-    setPlans(nextAll);
-    if (!updated) setMode(isPast ? "past-empty" : "create");
-  };
-
-  const markDone = (retailerId: string) =>
-    updateCurrentPlan((p) => ({ ...p, status: { ...p.status, [retailerId]: { doneAt: new Date().toISOString() } } }));
 
   const markMissed = (retailerId: string) =>
-    updateCurrentPlan((p) => ({ ...p, status: { ...p.status, [retailerId]: { missed: true } } }));
+    updateCurrentPlan((p) => ({ ...p, status: { ...p.status, [retailerId]: { ...p.status?.[retailerId], missed: true } } }));
 
-  const deleteFromPlan = (retailerId: string) =>
-    updateCurrentPlan((p) => {
-      const nextIds = p.retailerIds.filter((id) => id !== retailerId);
-      if (nextIds.length === 0) return null;
-      const nextStatus = { ...p.status };
-      delete nextStatus[retailerId];
-      return { ...p, retailerIds: nextIds, status: nextStatus };
-    });
+  const removeShop = (retailerId: string) => updateCurrentPlan((p) => withoutShops(p, [retailerId]));
 
-  const planItemKey = (planId: string, retailerId: string) => `${planId}::${retailerId}`;
-  const togglePlanItemSelection = (planId: string, retailerId: string) => {
-    const key = planItemKey(planId, retailerId);
-    setSelectedPlanItems((current) => current.includes(key) ? current.filter((item) => item !== key) : [...current, key]);
+  const removeSelected = () => {
+    if (removeIds.length === 0) return;
+    const count = removeIds.length;
+    if (!confirm(`Delete ${count} selected planned retailer${count === 1 ? "" : "s"}?`)) return;
+    updateCurrentPlan((p) => withoutShops(p, removeIds));
+    setRemoving(false);
+    setToRemove([]);
+    toast.success(`Deleted ${count} planned retailer${count === 1 ? "" : "s"}`);
   };
-
-  const deleteSelectedPlanItems = () => {
-    if (selectedPlanItems.length === 0) return;
-    const selectedCount = selectedPlanItems.length;
-    if (!confirm(`Delete ${selectedCount} selected planned retailer${selectedCount === 1 ? "" : "s"}?`)) return;
-    const selectedKeys = new Set(selectedPlanItems);
-    const all = store.getPlans();
-    const next = all
-      .map((plan) => {
-        const removedIds = plan.retailerIds.filter((retailerId) => selectedKeys.has(planItemKey(plan.id, retailerId)));
-        if (!removedIds.length) return plan;
-        const retailerIds = plan.retailerIds.filter((retailerId) => !selectedKeys.has(planItemKey(plan.id, retailerId)));
-        const status = { ...plan.status };
-        removedIds.forEach((retailerId) => delete status[retailerId]);
-        return retailerIds.length ? { ...plan, retailerIds, status } : null;
-      })
-      .filter((plan): plan is VisitPlan => plan !== null);
-    store.setPlans(next);
-    setPlans(next);
-    setSelectedPlanItems([]);
-    const removed = all.reduce((count, plan) => count + plan.retailerIds.filter((retailerId) => selectedKeys.has(planItemKey(plan.id, retailerId))).length, 0);
-    toast.success(`Deleted ${removed} planned retailer${removed === 1 ? "" : "s"}`);
-    const remaining = planFor(selectedDateStr, salesmanId, next);
-    if (!remaining) setMode(isPast ? "past-empty" : "create");
-  };
-
-  const selectPlanItems = (plan: VisitPlan, selected: boolean) => {
-    const keys = plan.retailerIds.map((retailerId) => planItemKey(plan.id, retailerId));
-    setSelectedPlanItems((current) => selected
-      ? Array.from(new Set([...current, ...keys]))
-      : current.filter((key) => !keys.includes(key)));
-  };
-
-  const currentPlan = mode === "view" ? planFor(selectedDateStr, salesmanId) : undefined;
-
-  const plannedDates = useMemo(
-    () => new Set(plans.filter((p) => p.salesmanId === salesmanId).map((p) => p.date)),
-    [plans, salesmanId]
-  );
-
-  const plannedVisitCount = plans.reduce((n, p) => n + p.retailerIds.length, 0);
-
-  const todayISO = toISODateStr(todayStart);
-  // Next five planned meetings for this salesman, today onward.
-  const upcomingPlans = useMemo(
-    () =>
-      plans
-        .filter((p) => p.salesmanId === salesmanId && p.date >= todayISO && p.retailerIds.length > 0)
-        .sort((a, b) => a.date.localeCompare(b.date))
-        .slice(0, 5),
-    [plans, salesmanId, todayISO]
-  );
 
   const deleteAllPlans = () => {
     const removed = store.getPlans().length;
-    store.setPlans([]);
-    setPlans([]);
-    setDraftIds([]);
-    setMode(isPast ? "past-empty" : "create");
+    savePlans([]);
+    resetDayView();
     setWipeOpen(false);
     toast.success(`Deleted all ${removed} plan${removed === 1 ? "" : "s"}`);
   };
 
+  const plannedDates = useMemo(() => new Set(myPlans.map((p) => p.date)), [myPlans]);
+  const plannedVisitCount = plans.reduce((n, p) => n + p.retailerIds.length, 0);
+
+  const planDays = useMemo(
+    () =>
+      new Map<string, PlanDayInfo>(
+        myPlans.map((p) => {
+          const done = p.retailerIds.filter((id) => p.status?.[id]?.doneAt).length;
+          return [p.date, { total: p.retailerIds.length, done, late: p.date < todayISO && done < p.retailerIds.length }];
+        })
+      ),
+    [myPlans, todayISO]
+  );
+
+  // Next five planned meetings for this salesman, today onward.
+  const upcomingPlans = useMemo(
+    () => myPlans.filter((p) => p.date >= todayISO && p.retailerIds.length > 0).sort((a, b) => a.date.localeCompare(b.date)).slice(0, 5),
+    [myPlans, todayISO]
+  );
+
   // Planned for a past date and never checked off (includes ones tapped "Missed"), newest date first.
-  const missedByDate = useMemo(() => {
-    const today = toISODateStr(todayStart);
-    const known = new Set(retailers.map((r) => r.id));
-    return plans
-      .filter((p) => p.salesmanId === salesmanId && p.date < today)
-      .map((p) => ({ date: p.date, count: p.retailerIds.filter((id) => known.has(id) && !p.status?.[id]?.doneAt).length }))
-      .filter((m) => m.count > 0)
-      .sort((a, b) => b.date.localeCompare(a.date));
-  }, [plans, salesmanId, retailers, todayStart]);
+  const missedByDate = useMemo(
+    () =>
+      myPlans
+        .filter((p) => p.date < todayISO)
+        .map((p) => ({ date: p.date, count: p.retailerIds.filter((id) => knownRetailers.has(id) && !p.status?.[id]?.doneAt).length }))
+        .filter((m) => m.count > 0)
+        .sort((a, b) => b.date.localeCompare(a.date)),
+    [myPlans, knownRetailers, todayISO]
+  );
   const missedTotal = missedByDate.reduce((n, m) => n + m.count, 0);
+
+  const monthKey = toISODateStr(month).slice(0, 7);
+  const monthPlans = myPlans.filter((p) => p.date.startsWith(monthKey) && p.retailerIds.length > 0);
+  const monthFigures = [
+    { label: "Days planned", value: monthPlans.length },
+    { label: "Shops", value: monthPlans.reduce((n, p) => n + p.retailerIds.length, 0) },
+    { label: "Visited", value: monthPlans.reduce((n, p) => n + p.retailerIds.filter((id) => p.status?.[id]?.doneAt).length, 0) },
+    { label: "Missed", value: missedByDate.filter((m) => m.date.startsWith(monthKey)).reduce((n, m) => n + m.count, 0) },
+  ];
+
+  const dayOffset = Math.round((selectedDate.getTime() - todayStart.getTime()) / 86_400_000);
+  const dayWhen =
+    dayOffset === 0 ? "Today" : dayOffset === 1 ? "Tomorrow" : dayOffset === -1 ? "Yesterday" : dayOffset > 0 ? `In ${dayOffset} days` : `${-dayOffset} days ago`;
+  const salesmanName = linkedSalesmen.find((s) => s.id === salesmanId)?.name;
 
   if (!allowed("module.planner")) return null;
 
   return (
-    <div className="space-y-4 pt-2">
-      <div className="flex items-center justify-between gap-2">
-        <h2 className="text-lg font-semibold flex items-center gap-1.5">
-          <CalendarDays className="w-4 h-4 text-muted-foreground" /> Visit Planner
+    <div className="space-y-3 pt-2">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2 className="flex items-center gap-1.5 text-lg font-semibold">
+          <CalendarDays className="h-4 w-4 text-muted-foreground" /> Visit Planner
         </h2>
-        {isSuperUser && plans.length > 0 && (
-          <Button size="sm" variant="outline" className="text-destructive" onClick={() => setWipeOpen(true)}>
-            <Trash2 className="w-4 h-4 sm:mr-1" /> <span className="hidden sm:inline">Delete all plans</span>
-          </Button>
-        )}
+        <div className="flex w-full items-center gap-2 sm:w-auto">
+          {linkedSalesmen.length > 1 ? (
+            <Select value={salesmanId} onValueChange={handleSelectSalesman}>
+              <SelectTrigger aria-label="Salesman" className="h-9 min-w-0 flex-1 bg-card sm:w-60 sm:flex-none">
+                <div className="flex min-w-0 items-center gap-2">
+                  <User className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+                  <SelectValue placeholder="Select salesman" />
+                </div>
+              </SelectTrigger>
+              <SelectContent>
+                {linkedSalesmen.map((s) => <SelectItem key={s.id} value={s.id}>{s.name}</SelectItem>)}
+              </SelectContent>
+            </Select>
+          ) : salesmanName ? (
+            <span className="flex min-w-0 flex-1 items-center gap-1.5 text-sm text-muted-foreground">
+              <User className="h-3.5 w-3.5 shrink-0" /> <span className="truncate">{salesmanName}</span>
+            </span>
+          ) : null}
+          {isSuperUser && plans.length > 0 && (
+            <Button size="sm" variant="outline" className="h-9 shrink-0 bg-card text-destructive hover:text-destructive" onClick={() => setWipeOpen(true)}>
+              <Trash2 className="mr-1 h-4 w-4" /> Delete all plans
+            </Button>
+          )}
+        </div>
       </div>
 
       <SuperUserPinDialog
@@ -2904,315 +2940,349 @@ function Planner({
       />
 
       {linkedSalesmen.length === 0 ? (
-        <div className="bg-card rounded-2xl border p-8 text-center">
+        <div className="rounded-2xl border bg-card p-8 text-center">
           <span className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-full bg-muted">
-            <CalendarDays className="w-6 h-6 text-muted-foreground" />
+            <CalendarDays className="h-6 w-6 text-muted-foreground" />
           </span>
           <p className="text-sm font-medium">No salesman linked</p>
-          <p className="text-xs text-muted-foreground mt-1">Ask an administrator to link a salesman to your account.</p>
+          <p className="mt-1 text-xs text-muted-foreground">Ask an administrator to link a salesman to your account.</p>
         </div>
       ) : (
         <>
-          {linkedSalesmen.length > 1 && (
-            <Field label="Salesman">
-              <Select value={salesmanId} onValueChange={handleSelectSalesman}>
-                <SelectTrigger><SelectValue placeholder="Select salesman" /></SelectTrigger>
-                <SelectContent>
-                  {linkedSalesmen.map((s) => <SelectItem key={s.id} value={s.id}>{s.name}</SelectItem>)}
-                </SelectContent>
-              </Select>
-            </Field>
-          )}
-
-          <div className="bg-card border rounded-2xl p-2 sm:p-4">
-            <Calendar
-              mode="single"
-              captionLayout="dropdown"
-              startMonth={new Date(PLANNER_START_YEAR, 0, 1)}
-              endMonth={new Date(PLANNER_END_YEAR, 11, 31)}
-              selected={selectedDate}
-              onSelect={handleSelectDate}
-              disabled={(d) => d < todayStart && !plannedDates.has(toISODateStr(d))}
-              className="w-full"
-              classNames={{
-                root: "w-full",
-                months: "w-full",
-                month: "w-full",
-                table: "w-full",
-                month_grid: "w-full border-collapse",
-                weekdays: "flex w-full",
-                week: "flex w-full mt-0.5",
-              }}
-              style={{ ["--cell-size" as string]: "2.75rem" }}
-              modifiers={{ planned: (d) => plannedDates.has(toISODateStr(d)) }}
-              modifiersClassNames={{ planned: "after:content-[''] after:absolute after:bottom-1 after:left-1/2 after:-translate-x-1/2 after:h-1 after:w-1 after:rounded-full after:bg-primary" }}
-            />
-          </div>
-
-          {upcomingPlans.length > 0 && (
-            <div className="bg-card border rounded-2xl p-4">
-              <h3 className="text-sm font-semibold mb-2">Next 5 planned meetings</h3>
-              <div className="grid grid-cols-5 gap-2">
-                {upcomingPlans.map((p) => {
-                  const d = new Date(`${p.date}T00:00:00`);
-                  return (
-                    <button
-                      key={p.id}
-                      type="button"
-                      onClick={() => { setSelectedPlanItems([]); setTileOpenDate(p.date); }}
-                      className="rounded-xl border bg-muted/30 p-2 text-center transition hover:bg-muted/60 active:scale-95"
-                    >
-                      <div className="text-[0.625rem] uppercase text-muted-foreground">{d.toLocaleDateString(undefined, { weekday: "short" })}</div>
-                      <div className="text-base font-bold leading-tight">{d.getDate()}</div>
-                      <div className="text-[0.625rem] text-muted-foreground">{d.toLocaleDateString(undefined, { month: "short" })}</div>
-                      <div className="mt-1 text-[0.625rem] font-semibold text-primary">
-                        {p.retailerIds.length} shop{p.retailerIds.length === 1 ? "" : "s"}
-                      </div>
-                    </button>
-                  );
-                })}
+          {/* Phone: calendar, day, lists. Wide screen: calendar and lists on the left, the day on the right. */}
+          <div className="grid items-start gap-3 md:grid-cols-[19rem_minmax(0,1fr)] md:grid-rows-[auto_1fr] lg:grid-cols-[23rem_minmax(0,1fr)]">
+            <section aria-label="Calendar" className="overflow-hidden rounded-2xl border bg-card md:col-start-1 md:row-start-1">
+              <div className="p-2">
+                <PlanDaysContext.Provider value={planDays}>
+                  <Calendar
+                    mode="single"
+                    captionLayout="dropdown"
+                    startMonth={new Date(PLANNER_START_YEAR, 0, 1)}
+                    endMonth={new Date(PLANNER_END_YEAR, 11, 31)}
+                    month={month}
+                    onMonthChange={setMonth}
+                    selected={selectedDate}
+                    onSelect={(d) => d && showDate(d)}
+                    disabled={(d) => d < todayStart && !plannedDates.has(toISODateStr(d))}
+                    components={{ DayButton: PlanDayButton }}
+                    className="w-full p-0"
+                    classNames={{
+                      root: "w-full",
+                      months: "relative w-full",
+                      month: "w-full",
+                      table: "w-full",
+                      month_grid: "w-full border-collapse",
+                      weekdays: "flex w-full",
+                      week: "flex w-full mt-0.5",
+                    }}
+                    style={{ ["--cell-size" as string]: "2.25rem" }}
+                  />
+                </PlanDaysContext.Provider>
               </div>
-              <p className="text-[0.625rem] text-muted-foreground mt-2">Tap a tile to see the shops planned and tick them off.</p>
-            </div>
-          )}
-
-          {missedTotal > 0 && (
-            <div className="bg-card border rounded-2xl p-4 space-y-2">
-              <div className="flex items-center justify-between gap-2">
-                <h3 className="text-sm font-semibold flex items-center gap-1.5">
-                  <AlertTriangle className="w-4 h-4 text-rose-500" />
-                  Missed visits{linkedSalesmen.length > 1 ? ` · ${linkedSalesmen.find((s) => s.id === salesmanId)?.name ?? ""}` : ""}
-                </h3>
-                <Badge className="bg-rose-100 text-rose-700 dark:bg-rose-950 dark:text-rose-300 text-[0.625rem]">{missedTotal} total</Badge>
-              </div>
-              <ul className="divide-y max-h-48 overflow-y-auto">
-                {missedByDate.map((m) => (
-                  <li key={m.date}>
-                    <button
-                      type="button"
-                      onClick={() => applyDateSelection(new Date(`${m.date}T00:00:00`), salesmanId)}
-                      className="flex w-full items-center justify-between gap-2 py-2 text-left text-sm hover:bg-muted/40"
-                    >
-                      <span className="flex items-center gap-1.5">
-                        <CalendarIcon className="w-3.5 h-3.5 text-muted-foreground" />
-                        {new Date(`${m.date}T00:00:00`).toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short" })}
-                      </span>
-                      <span className="font-semibold tabular-nums">{m.count}</span>
-                    </button>
+              <ul className="flex flex-wrap justify-center gap-x-4 gap-y-1 px-3 pb-2 text-[0.6875rem] text-muted-foreground">
+                {([["Planned", PLAN_TONE.planned], ["All visited", PLAN_TONE.done], ["Some missed", PLAN_TONE.late]] as const).map(([label, tone]) => (
+                  <li key={label} className="flex items-center gap-1.5">
+                    <span className={`h-2.5 w-2.5 rounded-full ring-1 ring-inset ring-current ${tone}`} /> {label}
                   </li>
                 ))}
               </ul>
-              <p className="text-[0.625rem] text-muted-foreground">Tap a date to open that day's plan.</p>
-            </div>
-          )}
-
-          <div className="bg-card border rounded-2xl p-4">
-            <div className="flex items-center justify-between gap-2 mb-1">
-              <h3 className="text-sm font-semibold">
-                {selectedDate.toLocaleDateString(undefined, { weekday: "long", month: "short", day: "numeric" })}
-              </h3>
-              {mode === "view" && <Badge variant="secondary" className="text-[0.625rem]">Saved</Badge>}
-            </div>
-
-            {mode === "past-empty" ? (
-              <p className="text-xs text-muted-foreground py-6 text-center">This date has passed — no plan was set.</p>
-            ) : mode === "view" && currentPlan ? (
-              <>
-                <p className="text-[0.6875rem] text-muted-foreground mb-3">
-                  {currentPlan.retailerIds.length} retailer{currentPlan.retailerIds.length === 1 ? "" : "s"} planned
-                  {isPast ? " · this date has passed" : " · check off as you complete each visit"}
-                </p>
-                <div className="mb-2 flex items-center justify-between gap-2">
-                  <label className="flex items-center gap-2 text-xs text-muted-foreground">
-                    <Checkbox
-                      checked={currentPlan.retailerIds.every((id) => selectedPlanItems.includes(planItemKey(currentPlan.id, id)))}
-                      onCheckedChange={(checked) => selectPlanItems(currentPlan, checked === true)}
-                    />
-                    Select all to delete
-                  </label>
-                  {selectedPlanItems.length > 0 && (
-                    <Button size="sm" variant="destructive" className="h-8" onClick={deleteSelectedPlanItems}>
-                      <Trash2 className="w-3.5 h-3.5 mr-1" /> Delete selected ({selectedPlanItems.length})
-                    </Button>
-                  )}
-                </div>
-                <ul className="divide-y">
-                  {currentPlan.retailerIds.map((id) => {
-                    const r = retailers.find((x) => x.id === id);
-                    const st = currentPlan.status?.[id];
-                    const overduePending = isPast && !st?.doneAt && !st?.missed;
-                    return (
-                      <li key={id} className="py-2.5">
-                        <div className="flex items-center gap-3">
-                          <Checkbox
-                            checked={selectedPlanItems.includes(planItemKey(currentPlan.id, id))}
-                            onCheckedChange={() => togglePlanItemSelection(currentPlan.id, id)}
-                            aria-label={`Select ${r?.name ?? "retailer"} for deletion`}
-                          />
-                          {st?.doneAt ? (
-                            <span className="w-4 shrink-0" />
-                          ) : st?.missed ? (
-                            <span className="flex h-4 w-4 items-center justify-center shrink-0">
-                              <X className="w-4 h-4 text-rose-500" />
-                            </span>
-                          ) : overduePending ? (
-                            <span className="w-4 shrink-0" />
-                          ) : (
-                            <Checkbox checked={false} onCheckedChange={() => markDone(id)} />
-                          )}
-                          <div className="min-w-0 flex-1">
-                            <div className={`text-sm font-medium truncate ${st?.doneAt ? "text-muted-foreground" : ""}`}>{r?.name ?? "Unknown retailer"}</div>
-                            <div className="text-[0.6875rem] text-muted-foreground truncate">{[r?.area, r?.city].filter(Boolean).join(" · ")}</div>
-                          </div>
-                          {st?.missed && (
-                            <div className="text-[0.625rem] text-rose-500 text-right shrink-0">Missed</div>
-                          )}
-                          {st?.additional && !st?.missed && (
-                            <div className="text-[0.625rem] text-amber-600 text-right shrink-0">Additional</div>
-                          )}
-                        </div>
-                        {overduePending && (
-                          <div className="flex items-center gap-1.5 mt-2 pl-7 flex-wrap">
-                            <Button size="sm" variant="outline" className="h-7 px-2.5 text-[0.6875rem]" onClick={() => markDone(id)}>Check now</Button>
-                            <Button size="sm" variant="ghost" className="h-7 px-2.5 text-[0.6875rem] text-rose-600 hover:text-rose-600" onClick={() => markMissed(id)}>Missed</Button>
-                            <Button size="sm" variant="ghost" className="h-7 px-2.5 text-[0.6875rem] text-destructive hover:text-destructive" onClick={() => deleteFromPlan(id)}>Delete</Button>
-                          </div>
-                        )}
-                      </li>
-                    );
-                  })}
-                </ul>
-              </>
-            ) : salesmanRetailers.length === 0 ? (
-              <EmptyHint text="No retailers assigned to this salesman yet." />
-            ) : (
-              <>
-                <p className="text-[0.6875rem] text-muted-foreground mb-3">
-                  Check the retailers to visit on this date — saved automatically as you go.
-                </p>
-                <div className="relative mb-3">
-                  <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
-                  <Input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search retailers..." className="pl-9 h-9" />
-                </div>
-                <ul className="divide-y max-h-96 overflow-y-auto">
-                  {filteredRetailers.map((r) => (
-                    <li key={r.id}>
-                      <label className="py-2.5 flex items-center gap-3 cursor-pointer select-none">
-                        <Checkbox checked={draftIds.includes(r.id)} onCheckedChange={() => toggleRetailer(r.id)} />
-                        <div className="min-w-0">
-                          <div className="text-sm font-medium truncate">{r.name}</div>
-                          <div className="text-[0.6875rem] text-muted-foreground truncate">{[r.area, r.city].filter(Boolean).join(" · ")}</div>
-                        </div>
-                      </label>
-                    </li>
+              <div className="border-t bg-muted/30 px-3 py-2">
+                <p className="text-[0.6875rem] font-medium">{month.toLocaleDateString(undefined, { month: "long", year: "numeric" })}</p>
+                <dl className="mt-1 grid grid-cols-4 divide-x">
+                  {monthFigures.map((f) => (
+                    <div key={f.label} className="flex flex-col-reverse px-2 first:pl-0">
+                      <dt className="text-[0.625rem] text-muted-foreground">{f.label}</dt>
+                      <dd className={`text-lg font-semibold leading-tight tabular-nums ${f.label === "Missed" && f.value > 0 ? "text-rose-600 dark:text-rose-400" : ""}`}>{f.value}</dd>
+                    </div>
                   ))}
-                </ul>
-                {draftIds.length > 0 && (
-                  <p className="text-[0.6875rem] text-emerald-600 dark:text-emerald-400 mt-3 flex items-center gap-1">
-                    <Check className="w-3.5 h-3.5" /> {draftIds.length} selected · plan saved
-                  </p>
-                )}
-              </>
-            )}
-          </div>
+                </dl>
+              </div>
+            </section>
 
-          {/* Tap-a-tile popup: shops planned for that date, tickable */}
-          <Dialog open={!!tileOpenDate} onOpenChange={(o) => { if (!o) setTileOpenDate(null); }}>
-            <DialogContent className="w-[calc(100%-1rem)] max-w-sm rounded-xl">
-              <DialogHeader>
-                <DialogTitle>
-                  {tileOpenDate
-                    ? new Date(`${tileOpenDate}T00:00:00`).toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "short", year: "numeric" })
-                    : ""}
-                </DialogTitle>
-              </DialogHeader>
-              {(() => {
-                const plan = tileOpenDate ? planFor(tileOpenDate, salesmanId) : undefined;
-                if (!plan) return <p className="text-sm text-muted-foreground">No plan found for this date.</p>;
-                const doneCount = plan.retailerIds.filter((id) => plan.status?.[id]?.doneAt).length;
-                const allSelected = plan.retailerIds.every((id) => selectedPlanItems.includes(planItemKey(plan.id, id)));
-                return (
-                  <>
-                    <p className="text-[0.6875rem] text-muted-foreground">
-                      {plan.retailerIds.length} shop{plan.retailerIds.length === 1 ? "" : "s"} planned · {doneCount} done — tick a shop once the visit is complete.
-                    </p>
-                    <div className="my-2 flex items-center justify-between gap-2">
-                      <label className="flex items-center gap-2 text-xs text-muted-foreground">
-                        <Checkbox checked={allSelected} onCheckedChange={(checked) => selectPlanItems(plan, checked === true)} />
-                        Select all to delete
-                      </label>
-                      {selectedPlanItems.length > 0 && (
-                        <Button size="sm" variant="destructive" className="h-8" onClick={deleteSelectedPlanItems}>
-                          <Trash2 className="w-3.5 h-3.5 mr-1" /> Delete selected ({selectedPlanItems.length})
+            <section
+              ref={dayRef}
+              aria-label="Selected day"
+              className="scroll-mt-20 rounded-2xl border bg-card md:col-start-2 md:row-span-2 md:row-start-1"
+            >
+              <div className="flex flex-wrap items-start justify-between gap-2 border-b px-4 py-3">
+                <div className="min-w-0">
+                  <h3 className="text-base font-semibold leading-tight">
+                    {selectedDate.toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long" })}
+                  </h3>
+                  <p className="mt-0.5 text-xs text-muted-foreground">
+                    {dayWhen}
+                    {plan ? `, ${shopCount(plannedIds.length)} planned` : ""}
+                  </p>
+                </div>
+                {plan && (
+                  <div className="flex items-center gap-2">
+                    {showPicker ? (
+                      <Button size="sm" className="h-8" onClick={() => { setPicking(false); setSearch(""); }}>
+                        <Check className="mr-1 h-3.5 w-3.5" /> Done
+                      </Button>
+                    ) : removing ? (
+                      <>
+                        <Button size="sm" variant="ghost" className="h-8" onClick={() => { setRemoving(false); setToRemove([]); }}>Cancel</Button>
+                        <Button size="sm" variant="destructive" className="h-8" disabled={removeIds.length === 0} onClick={removeSelected}>
+                          <Trash2 className="mr-1 h-3.5 w-3.5" /> Delete selected{removeIds.length > 0 ? ` (${removeIds.length})` : ""}
                         </Button>
+                      </>
+                    ) : (
+                      <>
+                        <Button size="sm" variant="outline" className="h-8" onClick={() => setRemoving(true)}>
+                          <Trash2 className="mr-1 h-3.5 w-3.5" /> Remove shops
+                        </Button>
+                        {!isPast && (
+                          <Button size="sm" className="h-8" onClick={() => setPicking(true)}>
+                            <Plus className="mr-1 h-3.5 w-3.5" /> Add shops
+                          </Button>
+                        )}
+                      </>
+                    )}
+                  </div>
+                )}
+              </div>
+
+              {plan && !showPicker && (
+                <div className="border-b px-4 py-2.5">
+                  <div className="flex items-center justify-between gap-2 text-xs">
+                    <span className="font-medium tabular-nums">{doneCount} of {plannedIds.length} visited</span>
+                    {missedCount > 0 && <span className="font-medium text-rose-600 tabular-nums dark:text-rose-400">{missedCount} missed</span>}
+                  </div>
+                  <div
+                    role="progressbar"
+                    aria-label="Shops visited"
+                    aria-valuemin={0}
+                    aria-valuemax={plannedIds.length}
+                    aria-valuenow={doneCount}
+                    className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-muted"
+                  >
+                    <div className="h-full rounded-full bg-emerald-500 transition-[width]" style={{ width: `${(doneCount / plannedIds.length) * 100}%` }} />
+                  </div>
+                </div>
+              )}
+
+              <div className="px-4 py-3">
+                {showPicker ? (
+                  salesmanRetailers.length === 0 ? (
+                    <EmptyHint text="No retailers assigned to this salesman yet." />
+                  ) : (
+                    <>
+                      <p className="mb-2 text-xs text-muted-foreground">Tick the shops to visit. Changes save as you go.</p>
+                      <div className="relative mb-1">
+                        <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+                        <Input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search by shop, area or city" aria-label="Search shops" className="h-9 pl-9" />
+                      </div>
+                      <ul className="max-h-[28rem] divide-y overflow-y-auto">
+                        {filteredRetailers.map((r) => {
+                          const ticked = plannedIds.includes(r.id);
+                          const st = plan?.status?.[r.id];
+                          // A recorded visit is not lost by a stray untick; "Remove shops" still removes it.
+                          const recorded = ticked && (st?.doneAt ? "Visited" : st?.missed ? "Missed" : "");
+                          // The nearest other day this shop is planned, within the warning window.
+                          const gap = (p: VisitPlan) => Math.abs(Date.parse(p.date) - Date.parse(selectedDateStr));
+                          const near = ticked ? undefined : conflictsFor(r.id, selectedDateStr).sort((a, b) => gap(a) - gap(b))[0];
+                          return (
+                            <li key={r.id}>
+                              <label className={`flex select-none items-center gap-3 py-2.5 ${recorded ? "" : "cursor-pointer"}`}>
+                                <Checkbox checked={ticked} disabled={!!recorded} onCheckedChange={() => toggleRetailer(r.id)} />
+                                <span className="min-w-0 flex-1">
+                                  <span className="block truncate text-sm font-medium">{r.name}</span>
+                                  <span className="block truncate text-[0.6875rem] text-muted-foreground">{shopPlace(r)}</span>
+                                </span>
+                                {recorded ? (
+                                  <span className={`shrink-0 rounded-full px-2 py-0.5 text-[0.625rem] font-semibold ${recorded === "Visited" ? PLAN_TONE.done : PLAN_TONE.late}`}>{recorded}</span>
+                                ) : near ? (
+                                  <span className={`shrink-0 rounded-full px-2 py-0.5 text-[0.625rem] font-medium ${PLAN_TONE.extra}`}>
+                                    Also on {planDate(near.date, { day: "numeric", month: "short" })}
+                                  </span>
+                                ) : null}
+                              </label>
+                            </li>
+                          );
+                        })}
+                      </ul>
+                      {filteredRetailers.length === 0 && <EmptyHint text={`No shop matches "${search.trim()}".`} />}
+                      <p className="mt-2 border-t pt-2 text-xs font-medium tabular-nums text-muted-foreground">
+                        {plannedIds.length > 0 ? `${shopCount(plannedIds.length)} ticked and saved` : "No shop ticked yet"}
+                      </p>
+                    </>
+                  )
+                ) : plan ? (
+                  <>
+                    <div className="flex items-center justify-between gap-2 pb-1 text-[0.6875rem] text-muted-foreground">
+                      {removing ? (
+                        <label className="flex items-center gap-2 text-xs">
+                          <Checkbox
+                            checked={removeIds.length === plannedIds.length}
+                            onCheckedChange={(checked) => setToRemove(checked === true ? plannedIds : [])}
+                          />
+                          Select all to delete
+                        </label>
+                      ) : (
+                        <span>Tap the circle when a shop has been visited.</span>
                       )}
                     </div>
-                    <ul className="divide-y max-h-72 overflow-y-auto rounded-lg border">
-                      {plan.retailerIds.map((id) => {
-                        const r = retailers.find((x) => x.id === id);
+                    <ul className="divide-y">
+                      {plannedIds.map((id) => {
+                        const r = knownRetailers.get(id);
+                        const name = r?.name ?? "Unknown retailer";
                         const st = plan.status?.[id];
+                        const overdue = isPast && !st?.doneAt && !st?.missed;
                         return (
-                          <li key={id} className="px-3 py-2.5 flex items-center gap-3">
-                            <Checkbox
-                              checked={selectedPlanItems.includes(planItemKey(plan.id, id))}
-                              onCheckedChange={() => togglePlanItemSelection(plan.id, id)}
-                              aria-label={`Select ${r?.name ?? "retailer"} for deletion`}
-                            />
-                            <Checkbox checked={!!st?.doneAt} onCheckedChange={() => togglePlanDoneById(plan.id, id)} />
-                            <div className="min-w-0 flex-1">
-                              <div className={`text-sm font-medium truncate ${st?.doneAt ? "text-muted-foreground line-through" : ""}`}>
-                                {r?.name ?? "Unknown retailer"}
+                          <li key={id} className="py-2.5">
+                            <div className="flex items-center gap-3">
+                              {removing ? (
+                                <span className="flex h-8 w-8 shrink-0 items-center justify-center">
+                                  <Checkbox
+                                    checked={removeIds.includes(id)}
+                                    onCheckedChange={() => setToRemove((c) => (c.includes(id) ? c.filter((x) => x !== id) : [...c, id]))}
+                                    aria-label={`Select ${name} for deletion`}
+                                  />
+                                </span>
+                              ) : (
+                                <button
+                                  type="button"
+                                  onClick={() => toggleDone(id)}
+                                  aria-pressed={!!st?.doneAt}
+                                  aria-label={st?.doneAt ? `Undo visit to ${name}` : `Mark ${name} visited`}
+                                  className="group flex h-8 w-8 shrink-0 items-center justify-center rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                                >
+                                  <span
+                                    className={`flex h-6 w-6 items-center justify-center rounded-full border-2 transition-colors ${
+                                      st?.doneAt
+                                        ? "border-emerald-600 bg-emerald-600 text-white"
+                                        : st?.missed
+                                          ? "border-rose-400 text-rose-500"
+                                          : "border-muted-foreground/40 text-transparent group-hover:border-emerald-600 group-hover:text-emerald-600"
+                                    }`}
+                                  >
+                                    {!st?.doneAt && st?.missed ? <X className="h-3.5 w-3.5" /> : <Check className="h-3.5 w-3.5" />}
+                                  </span>
+                                </button>
+                              )}
+                              <div className="min-w-0 flex-1">
+                                <div className="truncate text-sm font-medium">{name}</div>
+                                <div className="truncate text-[0.6875rem] text-muted-foreground">{shopPlace(r)}</div>
                               </div>
-                              <div className="text-[0.6875rem] text-muted-foreground truncate">{[r?.area, r?.city].filter(Boolean).join(" · ")}</div>
+                              {st?.additional && <span className={`shrink-0 rounded-full px-2 py-0.5 text-[0.625rem] font-semibold ${PLAN_TONE.extra}`}>Additional</span>}
+                              <span
+                                className={`shrink-0 rounded-full px-2 py-0.5 text-[0.625rem] font-semibold ${
+                                  st?.doneAt ? PLAN_TONE.done : st?.missed || overdue ? PLAN_TONE.late : PLAN_TONE.planned
+                                }`}
+                              >
+                                {st?.doneAt ? "Visited" : st?.missed ? "Missed" : overdue ? "Not visited" : "Planned"}
+                              </span>
                             </div>
-                            {st?.missed && <Badge className="bg-rose-100 text-rose-700 dark:bg-rose-950 dark:text-rose-300 text-[0.625rem] shrink-0">Missed</Badge>}
-                            {st?.additional && !st?.missed && <Badge variant="secondary" className="text-[0.625rem] shrink-0">Additional</Badge>}
+                            {overdue && !removing && (
+                              <div className="mt-1 flex flex-wrap items-center gap-1.5 pl-11">
+                                <Button size="sm" variant="outline" className="h-7 px-2.5 text-[0.6875rem]" onClick={() => markMissed(id)}>Mark missed</Button>
+                                <Button size="sm" variant="ghost" className="h-7 px-2.5 text-[0.6875rem] text-destructive hover:text-destructive" onClick={() => removeShop(id)}>Remove</Button>
+                              </div>
+                            )}
                           </li>
                         );
                       })}
                     </ul>
                   </>
-                );
-              })()}
-            </DialogContent>
-          </Dialog>
+                ) : (
+                  <p className="py-8 text-center text-sm text-muted-foreground">This date has passed and no plan was set.</p>
+                )}
+              </div>
+            </section>
+
+            <div className="space-y-3 md:col-start-1 md:row-start-2">
+              <section className="rounded-2xl border bg-card p-3">
+                <h3 className="text-sm font-semibold">Next 5 planned meetings</h3>
+                {upcomingPlans.length === 0 ? (
+                  <p className="mt-1 text-xs text-muted-foreground">Nothing planned yet. Pick a date and tick the shops.</p>
+                ) : (
+                  <ul className="mt-1 divide-y">
+                    {upcomingPlans.map((p) => {
+                      const done = p.retailerIds.filter((id) => p.status?.[id]?.doneAt).length;
+                      return (
+                        <li key={p.id}>
+                          <button
+                            type="button"
+                            onClick={() => openFromList(p.date)}
+                            aria-current={p.date === selectedDateStr ? "date" : undefined}
+                            className={`flex w-full items-center gap-3 rounded-lg px-1.5 py-2 text-left hover:bg-muted/50 ${p.date === selectedDateStr ? "bg-muted/60" : ""}`}
+                          >
+                            <span className="flex w-11 shrink-0 flex-col items-center rounded-lg border py-0.5 leading-tight">
+                              <span className="text-base font-semibold tabular-nums">{planDate(p.date, { day: "numeric" })}</span>
+                              <span className="text-[0.625rem] text-muted-foreground">{planDate(p.date, { month: "short" })}</span>
+                            </span>
+                            <span className="min-w-0 flex-1">
+                              <span className="block text-sm font-medium">{p.date === todayISO ? "Today" : planDate(p.date, { weekday: "long" })}</span>
+                              <span className="block text-[0.6875rem] text-muted-foreground">
+                                {shopCount(p.retailerIds.length)}{done > 0 ? `, ${done} visited` : ""}
+                              </span>
+                            </span>
+                            <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground" />
+                          </button>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                )}
+              </section>
+
+              {missedTotal > 0 && (
+                <section className="rounded-2xl border bg-card p-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <h3 className="flex items-center gap-1.5 text-sm font-semibold">
+                      <AlertTriangle className="h-4 w-4 text-rose-500" /> Missed visits
+                    </h3>
+                    <span className={`rounded-full px-2 py-0.5 text-[0.625rem] font-semibold tabular-nums ${PLAN_TONE.late}`}>{missedTotal} total</span>
+                  </div>
+                  <ul className="mt-1 max-h-48 divide-y overflow-y-auto">
+                    {missedByDate.map((m) => (
+                      <li key={m.date}>
+                        <button
+                          type="button"
+                          onClick={() => openFromList(m.date)}
+                          className={`flex w-full items-center justify-between gap-2 rounded-lg px-1.5 py-2 text-left text-sm hover:bg-muted/50 ${m.date === selectedDateStr ? "bg-muted/60" : ""}`}
+                        >
+                          <span>{planDate(m.date, { weekday: "short", day: "numeric", month: "short" })}</span>
+                          <span className="text-xs text-muted-foreground tabular-nums">{shopCount(m.count)}</span>
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                </section>
+              )}
+            </div>
+          </div>
 
           {/* Shop already planned within the next 7 days */}
           <Dialog open={!!conflict} onOpenChange={(o) => { if (!o) setConflict(null); }}>
             <DialogContent className="w-[calc(100%-1rem)] max-w-sm rounded-xl">
               <DialogHeader>
                 <DialogTitle className="flex items-center gap-1.5">
-                  <AlertTriangle className="w-4 h-4 text-amber-500" /> Already planned
+                  <AlertTriangle className="h-4 w-4 text-amber-500" /> Already planned
                 </DialogTitle>
               </DialogHeader>
               {conflict && (
                 <>
                   <p className="text-sm">
                     <span className="font-medium">{conflict.retailer.name}</span> is already planned for{" "}
-                    <span className="font-medium">{linkedSalesmen.find((s) => s.id === salesmanId)?.name ?? "this salesman"}</span> within 7 days of{" "}
+                    <span className="font-medium">{salesmanName ?? "this salesman"}</span> within 7 days of{" "}
                     {selectedDate.toLocaleDateString(undefined, { day: "numeric", month: "short" })}:
                   </p>
-                  <ul className="rounded-lg border divide-y text-sm">
-                    {conflict.clashes.map((c) => {
-                      const d = new Date(`${c.date}T00:00:00`);
-                      return (
-                        <li key={c.date} className="px-3 py-2 flex items-center justify-between gap-2">
-                          <span>{d.toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "short" })}</span>
-                          <span className="text-[0.6875rem] text-muted-foreground shrink-0">
-                            {c.retailerIds.length} shop{c.retailerIds.length === 1 ? "" : "s"} that day
-                          </span>
-                        </li>
-                      );
-                    })}
+                  <ul className="divide-y rounded-lg border text-sm">
+                    {conflict.clashes.map((c) => (
+                      <li key={c.date} className="flex items-center justify-between gap-2 px-3 py-2">
+                        <span>{planDate(c.date, { weekday: "long", day: "numeric", month: "short" })}</span>
+                        <span className="shrink-0 text-[0.6875rem] text-muted-foreground">{shopCount(c.retailerIds.length)} that day</span>
+                      </li>
+                    ))}
                   </ul>
                   <p className="text-[0.6875rem] text-muted-foreground">
                     <b>Ignore</b> adds the shop to {selectedDate.toLocaleDateString(undefined, { day: "numeric", month: "short" })} as a normal visit.{" "}
                     <b>Add Additional</b> adds it as an extra visit on top of the existing plan.
                   </p>
                   <DialogFooter className="gap-2 sm:gap-2">
-                    <Button variant="outline" size="sm" onClick={() => setConflict(null)}>
-                      <X className="w-4 h-4" /> X
-                    </Button>
+                    <Button variant="outline" size="sm" onClick={() => setConflict(null)}>Cancel</Button>
                     <Button variant="secondary" size="sm" onClick={() => { commitAddRetailer(conflict.retailer.id, false); setConflict(null); }}>
                       Ignore
                     </Button>
@@ -4153,6 +4223,7 @@ function Products({
   const [expanded, setExpanded] = useState<string[]>([]);
   const [openGroups, setOpenGroups] = useState<string[]>(LENS_MAIN_CATEGORIES.slice(0, 1));
   const [custom, setCustom] = useState<CustomCategories>(() => store.getCustomCategories());
+  useOnSync(() => setCustom(store.getCustomCategories()));
   const mainCategories = useMemo(
     () => mergeCategories(LENS_MAIN_CATEGORIES, custom.main, products.map((p) => p.mainCategory)),
     [custom.main, products]
@@ -4824,6 +4895,7 @@ function ThemePanel() {
     setLocalTheme(getTheme(userId));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [userId]);
+  useOnSync(() => setLocalTheme(getTheme(userId)));
 
   const update = (patch: Partial<AppTheme>) => {
     const next = { ...theme, ...patch };
@@ -5073,6 +5145,7 @@ function ChoiceRow<T extends string>({
 
 function DisplayPanel() {
   const userId = accessStore.getCurrentUserId();
+  const [open, setOpen] = useState(false);
   const [prefs, setPrefs] = useState<DisplayPrefs>(defaultDisplay);
 
   useEffect(() => {
@@ -5087,16 +5160,28 @@ function DisplayPanel() {
 
   return (
     <section className="bg-card border rounded-2xl p-4 space-y-3">
-      <div className="flex items-start justify-between gap-2">
-        <div>
-          <h3 className="text-sm font-semibold">View &amp; text size</h3>
-          <p className="text-xs text-muted-foreground">Your own choice, saved on this device.</p>
-        </div>
-        <Button size="sm" variant="ghost" className="h-7 text-xs" onClick={() => update(defaultDisplay)}>Reset</Button>
+      <div className="flex items-center justify-between gap-2">
+        <button type="button" onClick={() => setOpen((o) => !o)} aria-expanded={open} className="flex min-w-0 flex-1 items-center gap-2 text-left">
+          <ALargeSmall className="w-4 h-4 shrink-0 text-muted-foreground" />
+          <span className="min-w-0">
+            <span className="block text-sm font-semibold">View &amp; Text Size</span>
+            <span className="block text-[0.6875rem] text-muted-foreground">Your own choice, saved on this device</span>
+          </span>
+          <ChevronDown className={`ml-auto w-4 h-4 shrink-0 transition-transform ${open ? "rotate-180" : ""}`} />
+        </button>
+        {open && (
+          <Button size="sm" variant="outline" className="h-8 text-xs" onClick={() => update(defaultDisplay)}>
+            <RotateCcw className="mr-1 h-3.5 w-3.5" /> Reset
+          </Button>
+        )}
       </div>
-      <ChoiceRow label="App view" options={APP_VIEWS} value={prefs.view} onChange={(view) => update({ view })} />
-      <ChoiceRow label="Font" options={APP_FONTS} value={prefs.font} onChange={(font) => update({ font })} />
-      <ChoiceRow label="Text size" options={TEXT_SIZES} value={prefs.textSize} onChange={(textSize) => update({ textSize })} />
+      {open && (
+        <>
+          <ChoiceRow label="App view" options={APP_VIEWS} value={prefs.view} onChange={(view) => update({ view })} />
+          <ChoiceRow label="Font" options={APP_FONTS} value={prefs.font} onChange={(font) => update({ font })} />
+          <ChoiceRow label="Text size" options={TEXT_SIZES} value={prefs.textSize} onChange={(textSize) => update({ textSize })} />
+        </>
+      )}
     </section>
   );
 }
@@ -5120,6 +5205,16 @@ function SettingsPanel({
   const [wipeOpen, setWipeOpen] = useState(false);
   const [recentDays, setRecentDays] = useState(String(store.getSettings().recentVisitsDays ?? 3));
   const [recentLimit, setRecentLimit] = useState(String(store.getSettings().recentVisitsLimit ?? 30));
+  const savedWindow = useRef({ days: recentDays, limit: recentLimit });
+  useOnSync(() => {
+    const s = store.getSettings();
+    const before = savedWindow.current;
+    const now = { days: String(s.recentVisitsDays ?? 3), limit: String(s.recentVisitsLimit ?? 30) };
+    savedWindow.current = now;
+    // A box that is being edited is left alone.
+    setRecentDays((v) => (v === before.days ? now.days : v));
+    setRecentLimit((v) => (v === before.limit ? now.limit : v));
+  });
 
   const saveRecentVisitsConfig = () => {
     const days = Math.max(1, Math.min(90, Number(recentDays) || 3));
@@ -5127,6 +5222,7 @@ function SettingsPanel({
     store.setSettings({ ...store.getSettings(), recentVisitsDays: days, recentVisitsLimit: limit });
     setRecentDays(String(days));
     setRecentLimit(String(limit));
+    savedWindow.current = { days: String(days), limit: String(limit) };
     toast.success("Recent visits window updated");
   };
 
@@ -5153,6 +5249,7 @@ function SettingsPanel({
       toast.error("Incorrect PIN");
       return;
     }
+    await eraseData();
     localStorage.clear();
     sessionStorage.clear();
     location.reload();

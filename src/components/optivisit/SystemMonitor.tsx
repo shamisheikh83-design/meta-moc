@@ -7,11 +7,10 @@ import { Activity, ChevronDown, RefreshCw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { supabase } from "@/integrations/supabase/client";
 import { isSyncOnline } from "@/lib/optivisit-sync";
+import { dataUsage } from "@/lib/optivisit-db";
 import { getPresenceCount } from "@/lib/optivisit-presence";
 import { formatAppDateTime } from "@/lib/app-time";
 
-/** Browsers allow roughly 5 million characters of localStorage per site. */
-const LOCAL_LIMIT = 5 * 1024 * 1024;
 /** Light checks repeat on this timer; the full cloud size is read only on open and Refresh. */
 const LIVE_MS = 15_000;
 const TIMEOUT_MS = 10_000;
@@ -20,7 +19,7 @@ type Live = {
   heapUsed?: number;
   heapLimit?: number;
   deviceMemory?: number;
-  localChars: number;
+  saved: ReturnType<typeof dataUsage>;
   storageUsed?: number;
   storageQuota?: number;
   hostMs: number | null;
@@ -45,12 +44,6 @@ const percentOf = (used: number, limit: number) => Math.min(100, Math.round((use
 
 async function readLive(): Promise<Live> {
   const memory = (performance as unknown as { memory?: { usedJSHeapSize: number; jsHeapSizeLimit: number } }).memory;
-
-  let localChars = 0;
-  for (let i = 0; i < localStorage.length; i++) {
-    const key = localStorage.key(i) ?? "";
-    localChars += key.length + (localStorage.getItem(key)?.length ?? 0);
-  }
 
   const estimate = await navigator.storage?.estimate?.().catch(() => undefined);
 
@@ -85,7 +78,7 @@ async function readLive(): Promise<Live> {
     heapUsed: memory?.usedJSHeapSize,
     heapLimit: memory?.jsHeapSizeLimit,
     deviceMemory: (navigator as unknown as { deviceMemory?: number }).deviceMemory,
-    localChars,
+    saved: dataUsage(),
     storageUsed: estimate?.usage,
     storageQuota: estimate?.quota,
     hostMs,
@@ -138,9 +131,11 @@ function buildRows(live: Live, cloud: CloudSize | undefined): Row[] {
     },
     {
       label: "App data saved on device",
-      value: `${percentOf(live.localChars, LOCAL_LIMIT)}%`,
-      note: `${formatBytes(live.localChars)} of about 5 MB; saving fails when full`,
-      percent: percentOf(live.localChars, LOCAL_LIMIT),
+      value: live.saved.chars && percentOf(live.saved.chars, live.saved.limit) === 0 ? "<1%" : `${percentOf(live.saved.chars, live.saved.limit)}%`,
+      note: live.saved.large
+        ? `${formatBytes(live.saved.chars)} of 50 MB`
+        : `${formatBytes(live.saved.chars)} of about 5 MB; this browser could not open the larger storage`,
+      percent: percentOf(live.saved.chars, live.saved.limit),
     },
     {
       label: "Offline files & storage",
@@ -208,7 +203,7 @@ export function SystemMonitor() {
         <button type="button" onClick={() => setOpen((o) => !o)} aria-expanded={open} className="flex min-w-0 flex-1 items-center gap-2 text-left">
           <Activity className="w-4 h-4 shrink-0 text-muted-foreground" />
           <span className="min-w-0">
-            <span className="block text-sm font-semibold">Memory &amp; system monitor</span>
+            <span className="block text-sm font-semibold">Memory &amp; System Monitor</span>
             <span className="block text-[0.6875rem] text-muted-foreground">Super Users only · live while open</span>
           </span>
           <ChevronDown className={`ml-auto w-4 h-4 shrink-0 transition-transform ${open ? "rotate-180" : ""}`} />

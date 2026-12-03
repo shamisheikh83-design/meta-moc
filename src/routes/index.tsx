@@ -3,9 +3,13 @@ import { useEffect, useState } from "react";
 import { PinGate } from "@/components/optivisit/PinGate";
 import { OptiVisitApp } from "@/components/optivisit/App";
 import { restoreSignedInUser } from "@/lib/optivisit-access";
-import { startSync, SYNC_EVENT } from "@/lib/optivisit-sync";
+import { startSync } from "@/lib/optivisit-sync";
 import { registerServiceWorker } from "@/lib/pwa";
+import { openData, SAVE_FAILED_EVENT } from "@/lib/optivisit-db";
+import { Button } from "@/components/ui/button";
+import { releaseBackGuard } from "@/lib/optivisit-back";
 import { Toaster } from "@/components/ui/sonner";
+import { toast } from "sonner";
 
 export const Route = createFileRoute("/")({
   head: () => ({
@@ -24,30 +28,57 @@ export const Route = createFileRoute("/")({
 function Index() {
   const [ready, setReady] = useState(false);
   const [unlocked, setUnlocked] = useState(false);
-  const [syncTick, setSyncTick] = useState(0);
+  const [failed, setFailed] = useState(false);
 
   useEffect(() => {
-    const stop = startSync();
-    registerServiceWorker();
-    setUnlocked(restoreSignedInUser());
-    setReady(true);
+    let cancelled = false;
+    let stop: (() => void) | undefined;
+    // Saved data has to be open before anything reads or syncs it.
+    openData().then(
+      () => {
+        if (cancelled) return;
+        stop = startSync();
+        registerServiceWorker();
+        setUnlocked(restoreSignedInUser());
+        setReady(true);
+      },
+      () => {
+        if (!cancelled) setFailed(true);
+      }
+    );
 
-    const onSync = () => setSyncTick((t) => t + 1);
-    window.addEventListener(SYNC_EVENT, onSync);
+    const onSaveFailed = () =>
+      toast.error("Could not save on this device", { id: "ov-save", description: "Check free space, then reopen the app." });
+    window.addEventListener(SAVE_FAILED_EVENT, onSaveFailed);
     return () => {
-      window.removeEventListener(SYNC_EVENT, onSync);
+      cancelled = true;
+      window.removeEventListener(SAVE_FAILED_EVENT, onSaveFailed);
       stop?.();
     };
   }, []);
+
+  if (failed)
+    return (
+      <div className="flex min-h-screen flex-col items-center justify-center gap-3 p-6 text-center">
+        <p className="text-sm font-semibold">App data could not be opened</p>
+        <p className="text-xs text-muted-foreground">Nothing has been changed. Close the app fully and open it again.</p>
+        <Button size="sm" onClick={() => location.reload()}>Try again</Button>
+      </div>
+    );
 
   if (!ready) return null;
 
   return (
     <>
       {unlocked ? (
-        <OptiVisitApp key={syncTick} onLock={() => setUnlocked(false)} />
+        <OptiVisitApp
+          onLock={() => {
+            releaseBackGuard();
+            setUnlocked(false);
+          }}
+        />
       ) : (
-        <PinGate key={syncTick} onUnlock={() => setUnlocked(true)} />
+        <PinGate onUnlock={() => setUnlocked(true)} />
       )}
       <Toaster position="top-center" />
     </>

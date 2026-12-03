@@ -1,5 +1,7 @@
 // Local storage helpers for OptiVisit app (client-only PIN + data)
 
+import { getData, setData } from "./optivisit-db";
+
 export const VISIT_STATUSES = ["Visited", "Not Visited", "No Update", "Holiday"] as const;
 export type VisitStatus = (typeof VISIT_STATUSES)[number];
 
@@ -205,8 +207,9 @@ const K_SESSION = "ov_session";
 
 function read<T>(k: string, fallback: T): T {
   if (typeof window === "undefined") return fallback;
+  // Outside the try: reading before the data is open must fail loudly, not look empty.
+  const raw = getData(k);
   try {
-    const raw = localStorage.getItem(k);
     return raw ? (JSON.parse(raw) as T) : fallback;
   } catch {
     return fallback;
@@ -214,7 +217,7 @@ function read<T>(k: string, fallback: T): T {
 }
 function write<T>(k: string, v: T) {
   if (typeof window === "undefined") return;
-  localStorage.setItem(k, JSON.stringify(v));
+  setData(k, JSON.stringify(v));
 }
 
 export const store = {

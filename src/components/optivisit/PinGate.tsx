@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { useOnSync } from "./useOnSync";
 import { InputOTP, InputOTPGroup, InputOTPSlot } from "@/components/ui/input-otp";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -115,6 +116,20 @@ export function PinGate({ onUnlock }: { onUnlock: () => void }) {
     else if (!s.email) setMode("prompt-email");
     else setMode("enter");
   }, []);
+
+  // A new device learns about the account from the cloud: move on, without clearing anything typed.
+  useOnSync(() => {
+    setHasUsers(accessStore.getUsers().length > 0);
+    const s = store.getSettings();
+    if (mode === "collect-email" || mode === "prompt-email") {
+      setMode(!s.pinHash ? "collect-email" : !s.email ? "prompt-email" : "enter");
+    } else if ((mode === "setup" || mode === "confirm") && !resetting && s.pinHash) {
+      // The account already exists, so there is no new PIN to create.
+      setPin("");
+      setFirstPin("");
+      setMode("enter");
+    }
+  });
 
   useEffect(() => {
     if (pin.length !== 4 || busy) return;

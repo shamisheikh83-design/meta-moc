@@ -3,6 +3,7 @@
 // installed device up to date in realtime. Last write wins per data set.
 
 import { supabase } from "@/integrations/supabase/client";
+import { getData, inDatabase, onDataWrite, putData, syncMetaStore } from "@/lib/optivisit-db";
 
 /** Data sets that are shared between devices. */
 export const SYNC_KEYS = [
@@ -19,7 +20,6 @@ export const SYNC_KEYS = [
 ] as const;
 
 const K_DEVICE = "ov_device_id";
-const K_META = "ov_sync_meta";
 export const SYNC_EVENT = "ov-sync";
 
 type Meta = Record<string, string>;
@@ -37,22 +37,24 @@ function deviceId(): string {
   return id;
 }
 
-function readMeta(): Meta {
+function readMeta(key: string): Meta {
   try {
-    return JSON.parse(localStorage.getItem(K_META) || "{}") as Meta;
+    return JSON.parse(localStorage.getItem(syncMetaStore(key)) || "{}") as Meta;
   } catch {
     return {};
   }
 }
 
 function writeMeta(key: string, at: string) {
-  const meta = readMeta();
+  const meta = readMeta(key);
   meta[key] = at;
-  setRaw(K_META, JSON.stringify(meta));
+  setRaw(syncMetaStore(key), JSON.stringify(meta));
 }
 
+/** Save without uploading it again. */
 function setRaw(key: string, value: string) {
-  if (originalSetItem) originalSetItem.call(localStorage, key, value);
+  if (inDatabase(key)) putData(key, value);
+  else if (originalSetItem) originalSetItem.call(localStorage, key, value);
   else localStorage.setItem(key, value);
 }
 
@@ -66,7 +68,7 @@ export function isSyncOnline() {
 
 /** Push one local data set to the cloud. */
 async function push(key: string) {
-  const raw = localStorage.getItem(key);
+  const raw = getData(key);
   if (raw === null) return;
   let value: unknown;
   try {
@@ -96,8 +98,14 @@ function schedulePush(key: string) {
 
 function applyRemote(row: { key: string; value: unknown; device_id: string | null; updated_at: string }) {
   if (!(SYNC_KEYS as readonly string[]).includes(row.key)) return false;
-  const meta = readMeta();
-  if (meta[row.key] && new Date(meta[row.key]).getTime() >= new Date(row.updated_at).getTime()) return false;
+  // Realtime leaves out the contents of rows over about 1 MB: fetch them instead.
+  if (row.value === undefined) {
+    void initialSync();
+    return false;
+  }
+  const meta = readMeta(row.key);
+  const upToDate = meta[row.key] && new Date(meta[row.key]).getTime() >= new Date(row.updated_at).getTime();
+  if (upToDate && getData(row.key) !== null) return false;
   setRaw(row.key, JSON.stringify(row.value));
   writeMeta(row.key, row.updated_at);
   return true;
@@ -114,6 +122,10 @@ export function startSync() {
     originalSetItem!.call(localStorage, key, value);
     if ((SYNC_KEYS as readonly string[]).includes(key)) schedulePush(key);
   } as typeof localStorage.setItem;
+  // The large data sets are not in localStorage, so they report their own changes.
+  onDataWrite((key) => {
+    if ((SYNC_KEYS as readonly string[]).includes(key)) schedulePush(key);
+  });
 
   void initialSync();
 
@@ -153,10 +165,10 @@ export async function initialSync() {
     const row = remote.get(key);
     if (row) {
       if (applyRemote(row)) changed = true;
-      const meta = readMeta();
+      const meta = readMeta(key);
       // Local edits made while offline are newer -> upload them.
       if (meta[key] && new Date(meta[key]).getTime() > new Date(row.updated_at).getTime()) await push(key);
-    } else if (localStorage.getItem(key) !== null) {
+    } else if (getData(key) !== null) {
       // First sign-in on the cloud: upload what this device already has.
       await push(key);
     }
