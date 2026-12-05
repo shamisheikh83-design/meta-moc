@@ -15,6 +15,20 @@ export function isVisitInDateRange(visit: Pick<Visit, "date">, fromDate = "", to
   return true;
 }
 
+/** Shared date and salesman filter for Dashboard report sections. */
+export function filterVisitsForReport(
+  visits: Visit[],
+  fromDate = "",
+  toDate = "",
+  selectedSalesmen: readonly string[] = [],
+) {
+  return visits.filter(
+    (visit) =>
+      isVisitInDateRange(visit, fromDate, toDate) &&
+      (selectedSalesmen.length === 0 || selectedSalesmen.includes(visit.salesman)),
+  );
+}
+
 export function countVisitsByRetailer(
   retailers: Retailer[],
   visits: Visit[],

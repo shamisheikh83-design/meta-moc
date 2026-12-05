@@ -26,7 +26,7 @@ import { useOnSync } from "./useOnSync";
 import { SystemMonitor } from "./SystemMonitor";
 import { accessStore, can, scopedSalesmanIds, isScopedRole, matchSuperUserPin, canSeeOnlineUsers, type AppUser } from "@/lib/optivisit-access";
 import { addDaysToDateKey, addMonthsToMonthKey, appDateKey, appDayStartMs, appHour, appMonthKey, appTimestampOnDate, formatAppDate, formatAppDateTime, formatAppTime, localDateFromKey } from "@/lib/app-time";
-import { countVisitsByRetailer, isVisitInDateRange, lastVisitByRetailer, PLANNER_END_YEAR, PLANNER_START_YEAR, summarizeCoverage, visitCountBucket, visitRangeForPreset, VISIT_COUNT_BUCKETS, type VisitCountBucket, type VisitRangePreset } from "@/lib/visit-counts";
+import { countVisitsByRetailer, filterVisitsForReport, isVisitInDateRange, lastVisitByRetailer, PLANNER_END_YEAR, PLANNER_START_YEAR, summarizeCoverage, visitCountBucket, visitRangeForPreset, VISIT_COUNT_BUCKETS, type VisitCountBucket, type VisitRangePreset } from "@/lib/visit-counts";
 
 
 type Tab = "dashboard" | "visits" | "planner" | "retailers" | "products" | "settings";
@@ -433,9 +433,7 @@ function Dashboard({
   const activeSalesmen = salesmanFilter.selected.filter((n) => salesmen.some((s) => s.name === n));
 
   // Visits inside the From / To dates (and salesmen) picked in Adjust View.
-  const periodVisits = visits.filter(
-    (v) => isVisitInDateRange(v, range.from, range.to) && (activeSalesmen.length === 0 || activeSalesmen.includes(v.salesman))
-  );
+  const periodVisits = filterVisitsForReport(visits, range.from, range.to, activeSalesmen);
   const periodDate = (key: string) =>
     formatAppDate(new Date(appDayStartMs(key)), {
       day: "numeric",
@@ -2165,16 +2163,10 @@ function ReportsPanels({
     [visits, selectedSalesmen]
   );
 
-  const filtered = useMemo(() => {
-    const f = appDayStartMs(from);
-    const t = appDayStartMs(to) + 86400000 - 1;
-    return visits.filter((v) => {
-      const ts = new Date(v.date).getTime();
-      if (ts < f || ts > t) return false;
-      if (selectedSalesmen.length > 0 && !selectedSalesmen.includes(v.salesman)) return false;
-      return true;
-    });
-  }, [visits, from, to, selectedSalesmen]);
+  const filtered = useMemo(
+    () => filterVisitsForReport(visits, from, to, selectedSalesmen),
+    [visits, from, to, selectedSalesmen]
+  );
 
   const activityCounts = useMemo(() => {
     const retailerById = new Map(retailers.map((r) => [r.id, r]));

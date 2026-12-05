@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, test } from "bun:test";
 import { appDateKey, appTimestampOnDate } from "../src/lib/app-time.ts";
-import { countVisitsByRetailer, isVisitInDateRange, lastVisitByRetailer, PLANNER_END_YEAR, PLANNER_START_YEAR, summarizeCoverage, visitCountBucket, visitRangeForPreset } from "../src/lib/visit-counts.ts";
+import { countVisitsByRetailer, filterVisitsForReport, isVisitInDateRange, lastVisitByRetailer, PLANNER_END_YEAR, PLANNER_START_YEAR, summarizeCoverage, visitCountBucket, visitRangeForPreset } from "../src/lib/visit-counts.ts";
 
 const retailer = (id) => ({ id, name: id });
 const visit = (retailerId, date) => ({ id: `${retailerId}-${date}`, retailerId, date });
@@ -24,6 +24,22 @@ describe("Visits and Planner rules", () => {
     assert.equal(isVisitInDateRange(v, "2026-01-03", "2026-01-03"), true);
     assert.equal(isVisitInDateRange(v, "2026-01-04", ""), false);
     assert.equal(isVisitInDateRange(v, "", "2026-01-02"), false);
+  });
+
+  test("filters Dashboard reports by app-calendar date for timestamp and date-only visits", () => {
+    const records = [
+      { ...visit("a", "2026-12-04T20:00:00.000Z"), salesman: "A" },
+      { ...visit("a", "2026-12-05"), salesman: "B" },
+      { ...visit("b", "2026-12-05T20:00:00.000Z"), salesman: "A" },
+    ];
+    assert.deepEqual(
+      filterVisitsForReport(records, "2026-12-05", "2026-12-05").map((record) => record.id),
+      ["a-2026-12-04T20:00:00.000Z", "a-2026-12-05"],
+    );
+    assert.deepEqual(
+      filterVisitsForReport(records, "2026-12-05", "2026-12-05", ["B"]).map((record) => record.id),
+      ["a-2026-12-05"],
+    );
   });
 
   test("maps zero, exact values, and five-or-more visits to the count buckets", () => {
