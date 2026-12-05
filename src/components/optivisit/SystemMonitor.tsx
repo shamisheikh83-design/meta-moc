@@ -6,7 +6,7 @@ import { useCallback, useEffect, useState } from "react";
 import { Activity, ChevronDown, RefreshCw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { supabase } from "@/integrations/supabase/client";
-import { isSyncOnline } from "@/lib/optivisit-sync";
+import { isSyncOnline, pendingUploads } from "@/lib/optivisit-sync";
 import { dataUsage } from "@/lib/optivisit-db";
 import { getPresenceCount } from "@/lib/optivisit-presence";
 import { formatAppDateTime } from "@/lib/app-time";
@@ -26,6 +26,8 @@ type Live = {
   dbMs: number | null;
   lastChange?: string;
   syncOn: boolean;
+  /** Data sets saved here that the cloud does not have yet. */
+  waiting: number;
   online: number;
 };
 
@@ -85,6 +87,7 @@ async function readLive(): Promise<Live> {
     dbMs,
     lastChange,
     syncOn: isSyncOnline(),
+    waiting: pendingUploads(),
     online: getPresenceCount(),
   };
 }
@@ -171,7 +174,7 @@ function buildRows(live: Live, cloud: CloudSize | undefined): Row[] {
     {
       label: "Live sync",
       value: live.syncOn && live.dbMs !== null ? "On" : "Off",
-      note: `${live.online} user${live.online === 1 ? "" : "s"} signed in now`,
+      note: `${live.waiting ? `${live.waiting} change set${live.waiting === 1 ? "" : "s"} waiting to upload` : "Everything uploaded"} · ${live.online} user${live.online === 1 ? "" : "s"} signed in now`,
     },
   ];
 }

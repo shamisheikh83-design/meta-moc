@@ -24,9 +24,11 @@ import { AccessControl } from "./AccessControl";
 import { OnlineUsers } from "./OnlineUsers";
 import { useOnSync } from "./useOnSync";
 import { SystemMonitor } from "./SystemMonitor";
+import { Documents } from "./Documents";
 import { accessStore, can, scopedSalesmanIds, isScopedRole, matchSuperUserPin, canSeeOnlineUsers, type AppUser } from "@/lib/optivisit-access";
 import { addDaysToDateKey, addMonthsToMonthKey, appDateKey, appDayStartMs, appHour, appMonthKey, appTimestampOnDate, formatAppDate, formatAppDateTime, formatAppTime, localDateFromKey } from "@/lib/app-time";
 import { countVisitsByRetailer, filterVisitsForReport, isVisitInDateRange, lastVisitByRetailer, PLANNER_END_YEAR, PLANNER_START_YEAR, summarizeCoverage, visitCountBucket, visitRangeForPreset, VISIT_COUNT_BUCKETS, type VisitCountBucket, type VisitRangePreset } from "@/lib/visit-counts";
+import { PERMANENT_CITIES, buildCityReport, emptyCityTotals, isComplaintVisit, isRecoveryVisit, isVisitMade, normalizeCity, successSummary, visitKind } from "@/lib/report-counts";
 
 
 type Tab = "dashboard" | "visits" | "planner" | "retailers" | "products" | "settings";
@@ -51,7 +53,15 @@ export function OptiVisitApp({ onLock }: { onLock: () => void }) {
 
   const loadUser = () => {
     const id = accessStore.getCurrentUserId();
-    const user = id ? (accessStore.getUsers().find((u) => u.id === id) ?? null) : null;
+    const users = accessStore.getUsers();
+    const user = id ? (users.find((u) => u.id === id) ?? null) : null;
+    // The signed-in account was deleted (maybe on another device): lock, never fall back to full access.
+    if (id && !user && users.length > 0) {
+      store.setSession(false);
+      accessStore.setCurrentUserId(null);
+      onLock();
+      return;
+    }
     setCurrentUser(user);
     applyTheme(getTheme(id));
     applyDisplay(getDisplay(id));
@@ -144,7 +154,7 @@ export function OptiVisitApp({ onLock }: { onLock: () => void }) {
                   <span className="shrink-0 capitalize">{tab === "retailers" ? "team" : tab}</span>
                   {/* Phones have no room beside the buttons, so the name sits under the app name. */}
                   {currentUser?.name && (
-                    <span className="flex min-w-0 items-center gap-0.5 sm:hidden">
+                    <span className="flex min-w-0 items-center gap-0.5 lg:hidden">
                       <span aria-hidden>·</span>
                       <User className="h-2.5 w-2.5 shrink-0" />
                       <span className="truncate font-semibold">{currentUser.name}</span>
@@ -155,7 +165,7 @@ export function OptiVisitApp({ onLock }: { onLock: () => void }) {
             </div>
 
             {/* Desktop navigation lives in the toolbar */}
-            <TabsList className="hidden md:flex bg-white/10 rounded-full p-1 h-10 gap-1">
+            <TabsList className="hidden md:flex bg-white/10 rounded-2xl p-1 h-12 gap-0.5 lg:rounded-full lg:h-10 lg:gap-1">
               {visibleTabs.includes("dashboard") && <TopTab value="dashboard" icon={<LayoutDashboard className="w-4 h-4" />} label="Home" />}
               {visibleTabs.includes("visits") && <TopTab value="visits" icon={<ClipboardList className="w-4 h-4" />} label="Visits" />}
               {visibleTabs.includes("planner") && <TopTab value="planner" icon={<CalendarDays className="w-4 h-4" />} label="Planner" />}
@@ -166,7 +176,7 @@ export function OptiVisitApp({ onLock }: { onLock: () => void }) {
 
             <div className="flex items-center gap-1 sm:gap-2">
               {currentUser?.name && (
-                <div className="hidden sm:flex items-center gap-1.5 max-w-[140px] text-xs font-medium text-current/90">
+                <div className="hidden lg:flex items-center gap-1.5 max-w-[140px] text-xs font-medium text-current/90">
                   <User className="w-3.5 h-3.5 shrink-0 opacity-80" />
                   <span className="truncate">{currentUser.name}</span>
                 </div>
@@ -187,7 +197,7 @@ export function OptiVisitApp({ onLock }: { onLock: () => void }) {
         <main className="max-w-6xl mx-auto px-3 sm:px-4 pt-3 sm:pt-4">
           {visibleTabs.includes("dashboard") && (
             <TabsContent value="dashboard">
-              <Dashboard visits={visibleVisits} retailers={visibleRetailers} salesmen={visibleSalesmen} currentUser={currentUser} allowed={allowed} />
+              <Dashboard visits={visibleVisits} retailers={visibleRetailers} salesmen={visibleSalesmen} currentUser={currentUser} allowed={allowed} onVisitSaved={refreshVisits} />
             </TabsContent>
           )}
           {visibleTabs.includes("visits") && (
@@ -198,6 +208,7 @@ export function OptiVisitApp({ onLock }: { onLock: () => void }) {
                 salesmen={visibleSalesmen}
                 refresh={refreshVisits}
                 allowed={allowed}
+                userKey={visitFilterUserKey}
                 picked={visitsSelectionByUser[visitFilterUserKey] ?? null}
                 onPickedChange={(selected) =>
                   setVisitsSelectionByUser((current) => ({ ...current, [visitFilterUserKey]: selected }))
@@ -217,7 +228,7 @@ export function OptiVisitApp({ onLock }: { onLock: () => void }) {
                 visits={visibleVisits}
                 salesmen={visibleSalesmen}
                 allSalesmen={salesmen}
-                refreshRetailers={refreshRetailers}
+                refreshRetailers={() => { refreshRetailers(); refreshVisits(); }}
                 refreshSalesmen={() => { refreshSalesmen(); refreshVisits(); }}
                 currentUser={currentUser}
                 allowed={allowed}
@@ -262,10 +273,10 @@ function TopTab({ value, icon, label }: { value: string; icon: React.ReactNode; 
   return (
     <TabsTrigger
       value={value}
-      className="flex items-center gap-1.5 h-8 px-3 rounded-full text-xs font-bold text-[color:var(--ov-toolbar-foreground)] opacity-75 data-[state=active]:opacity-100 data-[state=active]:bg-card data-[state=active]:text-foreground data-[state=active]:shadow-sm"
+      className="flex flex-col items-center justify-center gap-0.5 h-10 px-1.5 rounded-xl text-[0.625rem] leading-none font-bold lg:flex-row lg:gap-1.5 lg:h-8 lg:px-3 lg:rounded-full lg:text-xs text-[color:var(--ov-toolbar-foreground)] opacity-75 data-[state=active]:opacity-100 data-[state=active]:bg-card data-[state=active]:text-foreground data-[state=active]:shadow-sm"
     >
       {icon}
-      <span className="sr-only lg:not-sr-only">{label}</span>
+      <span>{label}</span>
     </TabsTrigger>
   );
 }
@@ -300,13 +311,17 @@ function Dashboard({
   salesmen,
   currentUser,
   allowed,
+  onVisitSaved,
 }: {
   visits: Visit[];
   retailers: Retailer[];
   salesmen: Salesman[];
   currentUser?: AppUser | null;
   allowed: (p: string) => boolean;
+  onVisitSaved: () => void;
 }) {
+  const [newVisitOpen, setNewVisitOpen] = useState(false);
+  const canCreateVisit = allowed("visit.create");
   const now = new Date();
   // Days and months are counted on the app clock (PKT), whatever the device is set to.
   const today = appDateKey(now);
@@ -319,12 +334,12 @@ function Dashboard({
   const visitsMonth = visits.filter((v) => appMonthKey(v.date) === thisMonth);
   const visitsLastMonth = visits.filter((v) => appMonthKey(v.date) === lastMonth);
 
-  const successList = visitsMonth.filter((v) => v.outcome === "Successful" || v.outcome === "Satisfactory");
-  const successRate = visitsMonth.length ? Math.round((successList.length / visitsMonth.length) * 100) : 0;
-  const successListLastMonth = visitsLastMonth.filter((v) => v.outcome === "Successful" || v.outcome === "Satisfactory");
-  const successRateLastMonth = visitsLastMonth.length ? Math.round((successListLastMonth.length / visitsLastMonth.length) * 100) : 0;
+  const success = successSummary(visitsMonth);
+  const successLastMonth = successSummary(visitsLastMonth);
 
-  const activeRetailersThisMonth = new Set(visitsMonth.map((v) => v.retailerId)).size;
+  // Only shops still in the Retailers list, so this can never exceed the Retailers total.
+  const retailerIds = new Set(retailers.map((r) => r.id));
+  const activeRetailersThisMonth = new Set(visitsMonth.map((v) => v.retailerId).filter((id) => retailerIds.has(id))).size;
 
   const dayMs = 86400000;
   const todayStart = new Date(appDayStartMs(today));
@@ -337,13 +352,11 @@ function Dashboard({
   const visitsThisWeek = visits.filter((v) => inRange(v, weekStart, new Date(todayStart.getTime() + dayMs)));
   const visitsLastWeek = visits.filter((v) => inRange(v, prevWeekStart, weekStart));
 
-  const isComplaint = (v: Visit) => v.outcome === "Complaints" || (v.purpose || "").toLowerCase().includes("complaint");
-  const complaintsMonth = visitsMonth.filter(isComplaint);
-  const complaintsLastMonth = visitsLastMonth.filter(isComplaint);
+  const complaintsMonth = visitsMonth.filter(isComplaintVisit);
+  const complaintsLastMonth = visitsLastMonth.filter(isComplaintVisit);
 
-  const isRecovery = (v: Visit) => v.activity === "Recovery Visits" || (v.purpose || "").toLowerCase().includes("recovery");
-  const recoveryMonth = visitsMonth.filter(isRecovery);
-  const recoveryLastMonth = visitsLastMonth.filter(isRecovery);
+  const recoveryMonth = visitsMonth.filter(isRecoveryVisit);
+  const recoveryLastMonth = visitsLastMonth.filter(isRecoveryVisit);
 
   const lastVisitByRetailer = new Map<string, number>();
   visits.forEach((v) => {
@@ -380,8 +393,6 @@ function Dashboard({
   const areasMonth = areasFor(visitsMonth);
   const areasLastMonth = areasFor(visitsLastMonth);
 
-  const satisfactoryMonth = visitsMonth.filter((v) => v.outcome === "Satisfactory");
-  const satisfactoryLastMonth = visitsLastMonth.filter((v) => v.outcome === "Satisfactory");
   const notMetMonth = visitsMonth.filter((v) => v.outcome === "Not Met");
   const notMetLastMonth = visitsLastMonth.filter((v) => v.outcome === "Not Met");
 
@@ -535,21 +546,23 @@ function Dashboard({
     { id: "success-rate", label: "Success rate", el: (
               <StatCard
               label="Success rate"
-              value={`${successRate}%`}
+              value={`${success.successRate}%`}
               icon={<Target />}
-              trend={trendOf(successRate, successRateLastMonth, { suffix: "pt" })}
+              trend={trendOf(success.successRate, successLastMonth.successRate, { suffix: "pt" })}
               trendCaption="vs last month"
-              onClick={() => setDrill({ title: "Successful / satisfactory visits", kind: "visits", visits: successList })}
+              caption={`${success.successful.length} of ${success.made} this month`}
+              onClick={() => setDrill({ title: "Successful / satisfactory visits this month", kind: "visits", visits: success.successful })}
             />
     ) },
-    { id: "satisfactory", label: "Satisfactory", el: (
+    { id: "satisfactory", label: "Satisfaction level", el: (
               <StatCard
-              label="Satisfactory"
-              value={satisfactoryMonth.length}
+              label="Satisfaction level"
+              value={`${success.satisfactionLevel}%`}
               icon={<ThumbsUp />}
-              trend={trendOf(satisfactoryMonth.length, satisfactoryLastMonth.length)}
+              trend={trendOf(success.satisfactionLevel, successLastMonth.satisfactionLevel, { suffix: "pt" })}
               trendCaption="vs last month"
-              onClick={() => setDrill({ title: "Satisfactory visits this month", kind: "visits", visits: satisfactoryMonth })}
+              caption={`${success.satisfactory.length} of ${success.made} satisfactory`}
+              onClick={() => setDrill({ title: "Satisfactory visits this month", kind: "visits", visits: success.satisfactory })}
             />
     ) },
     { id: "not-met-visit-again", label: "Not Met / Visit Again", el: (
@@ -580,10 +593,21 @@ function Dashboard({
 
   return (
     <div className="space-y-3 sm:space-y-4 pt-1.5 sm:pt-2">
-      <div className="flex items-center justify-between gap-2">
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 className="text-base sm:text-lg font-semibold">
           {greetingFor(new Date())}{currentUser?.name ? `, ${currentUser.name}` : settings.salesmanName ? `, ${settings.salesmanName}` : ""} 👋
         </h2>
+        <div className="ml-auto flex shrink-0 items-center gap-2">
+        {canCreateVisit && (
+          <Dialog open={newVisitOpen} onOpenChange={setNewVisitOpen}>
+            <DialogTrigger asChild>
+              <Button size="sm" className="h-9 rounded-full text-xs font-bold"><Plus className="w-4 h-4 mr-1" /> New Visit</Button>
+            </DialogTrigger>
+            {newVisitOpen && (
+              <VisitDialog retailers={retailers} canCreate={canCreateVisit} onSaved={() => { onVisitSaved(); setNewVisitOpen(false); }} />
+            )}
+          </Dialog>
+        )}
         <button
           type="button"
           onClick={() => setAdjustOpen((o) => !o)}
@@ -594,6 +618,7 @@ function Dashboard({
           Adjust View
           <ChevronDown className={`w-3.5 h-3.5 transition-transform ${adjustOpen ? "rotate-180" : ""}`} />
         </button>
+        </div>
       </div>
 
       {adjustOpen && (
@@ -622,7 +647,20 @@ function Dashboard({
         ))}
       </div>
 
-      {allowed("module.reports") && <ReportsPanels visits={visits} retailers={retailers} salesmen={salesmen} views={chartViews.views} from={range.from} to={range.to} selectedSalesmen={activeSalesmen} />}
+      {allowed("module.reports") && (
+        <ReportsPanels
+          visits={visits}
+          retailers={retailers}
+          salesmen={salesmen}
+          views={chartViews.views}
+          from={range.from}
+          to={range.to}
+          selectedSalesmen={activeSalesmen}
+          onChangePeriod={() => { setAdjustOpen(true); window.scrollTo({ top: 0, behavior: "smooth" }); }}
+          onIncludeToday={() => range.onToChange(appDateKey())}
+          onAllSalesmen={salesmanFilter.clear}
+        />
+      )}
 
       <RecentVisitsSection
         visits={visits}
@@ -1635,22 +1673,13 @@ function toISODate(d: Date) {
   return `${y}-${m}-${day}`;
 }
 
-const PERMANENT_CITIES = ["Karachi", "Lahore", "Islamabad", "Rawalpindi", "Peshawar", "Hyderabad"];
-
 /** City wise Analysis always lists these; every other city is picked from the drop-down. */
 const ALWAYS_SHOWN_CITIES = ["Karachi", "Lahore"];
 const REPORT_CITIES_KEY = "ov_report_cities";
 
-function normalizeCity(city: string) {
-  const c = city.trim();
-  const match = PERMANENT_CITIES.find((p) => p.toLowerCase() === c.toLowerCase());
-  return match ?? c.replace(/\b\w/g, (m) => m.toUpperCase());
-}
-
 /** City and area of a visit: what was recorded on the visit, otherwise the shop's own. */
 function visitCity(v?: Visit, r?: Retailer) {
-  const city = (v?.city || r?.city || "").trim();
-  return city ? normalizeCity(city) : "";
+  return normalizeCity(v?.city || "") || normalizeCity(r?.city || "");
 }
 
 function visitArea(v?: Visit, r?: Retailer) {
@@ -1769,7 +1798,8 @@ function useReportRange() {
     minFrom.setFullYear(minFrom.getFullYear() - 1);
     commit({ preset: "custom", from: f > t ? val : f < minFrom ? toISODate(minFrom) : range.from, to: val });
   };
-  return { ...range, applyPreset, onFromChange, onToChange };
+  const live = range.preset === "custom" ? range : { preset: range.preset, ...presetRange(range.preset) };
+  return { ...live, applyPreset, onFromChange, onToChange };
 }
 
 const SALESMEN_KEY = "ov_report_salesmen";
@@ -2023,7 +2053,7 @@ function AdjustViewPanel({
               )}
             </div>
             {sortedSalesmen.length === 0 ? (
-              <p className="text-xs text-muted-foreground">Add salesmen in Settings to filter reports.</p>
+              <p className="text-xs text-muted-foreground">Add salesmen in Team › Salesmen to filter reports.</p>
             ) : (
               <div className="grid grid-cols-3 gap-1.5 min-[420px]:grid-cols-4 md:grid-cols-5 lg:grid-cols-6">
                 {sortedSalesmen.map((sm) => {
@@ -2121,6 +2151,9 @@ function ReportsPanels({
   from,
   to,
   selectedSalesmen,
+  onChangePeriod,
+  onIncludeToday,
+  onAllSalesmen,
 }: {
   visits: Visit[];
   retailers: Retailer[];
@@ -2129,13 +2162,18 @@ function ReportsPanels({
   from: string;
   to: string;
   selectedSalesmen: string[];
+  onChangePeriod: () => void;
+  onIncludeToday: () => void;
+  onAllSalesmen: () => void;
 }) {
   // Cities added from the drop-down, remembered on this device.
   const [selectedCities, setCities] = useState<string[]>(() => {
     try {
       const saved = JSON.parse(localStorage.getItem(REPORT_CITIES_KEY) || "[]") as unknown;
+      // Cities saved under an older spelling (e.g. all capitals) are matched to today's.
       return Array.isArray(saved)
-        ? saved.filter((c): c is string => typeof c === "string" && !ALWAYS_SHOWN_CITIES.includes(c))
+        ? Array.from(new Set(saved.map((c) => (typeof c === "string" ? normalizeCity(c) : ""))))
+            .filter((c) => c && !ALWAYS_SHOWN_CITIES.includes(c))
         : [];
     } catch {
       return [];
@@ -2173,75 +2211,45 @@ function ReportsPanels({
     const cities = new Set<string>();
     const areas = new Set<string>();
     const shops = new Set<string>();
-    let visits = 0, recovery = 0, complaints = 0, others = 0;
+    const kinds = { regular: 0, recovery: 0, complaint: 0, others: 0, notVisited: 0, noUpdate: 0 };
+    let missingShop = 0;
     filtered.forEach((v) => {
-      const isUnavailable = !!v.unavailableReason || v.activity === "Others Reasons" || v.visitStatus === "Holiday";
-      if (isUnavailable) { others++; return; }
-      if (v.visitStatus === "Not Visited" || v.visitStatus === "No Update") return;
-      visits++;
+      kinds[visitKind(v)]++;
+      if (!isVisitMade(v)) return;
       const r = retailerById.get(v.retailerId);
-      if (r) {
-        shops.add(r.id);
-      }
+      if (r) shops.add(r.id);
+      else missingShop++;
       const city = visitCity(v, r);
       if (city) cities.add(city);
       const area = (v.area || r?.area || (r?.address || "").split(",")[0] || "").trim();
       if (area) areas.add(area.toLowerCase());
-      const p = `${v.purpose || ""} ${v.activity || ""}`.toLowerCase();
-      if (p.includes("recovery")) recovery++;
-      if (p.includes("complaint")) complaints++;
     });
-    return {
-      "Visits": visits,
-      "City Visits": cities.size,
-      "Areas Visited": areas.size,
-      "Shops Visited": shops.size,
-      "Recovery Visits": recovery,
-      "Complaints Visits": complaints,
-      "Others Reasons": others,
-    } as Record<VisitActivity, number>;
+    return { ...kinds, cities: cities.size, areas: areas.size, shops: shops.size, missingShop };
   }, [filtered, retailers]);
 
   const outcomeCounts = useMemo(() => {
     const acc = OUTCOMES.reduce((o, k) => { o[k] = 0; return o; }, {} as Record<Outcome, number>);
-    filtered.forEach((v) => { if (v.outcome && acc[v.outcome] !== undefined) acc[v.outcome]++; });
+    // A blank or unrecognised outcome is counted as "Other", never silently left out.
+    filtered.forEach((v) => { acc[acc[v.outcome] !== undefined ? v.outcome : "Other"]++; });
     return acc;
   }, [filtered]);
 
-  const cityStats = useMemo(() => {
+  const success = useMemo(() => successSummary(filtered), [filtered]);
+
+  const cityReport = useMemo(() => {
     const salesmanById = new Map(salesmen.map((s) => [s.id, s.name]));
-    const scoped = retailers.filter((r) => {
+    return buildCityReport(retailers, filtered, (r) => {
       if (selectedSalesmen.length === 0) return true;
       const name = r.salesmanId ? salesmanById.get(r.salesmanId) : undefined;
       return !!name && selectedSalesmen.includes(name);
     });
-    const visitsPerRetailer = new Map<string, number>();
-    filtered.forEach((v) => {
-      visitsPerRetailer.set(v.retailerId, (visitsPerRetailer.get(v.retailerId) || 0) + 1);
-    });
-    const acc: Record<string, { retailers: number; single: number; multiple: number; notVisited: number; visits: number }> = {};
-    scoped.forEach((r) => {
-      const city = (r.city || "").trim();
-      if (!city) return;
-      const key = normalizeCity(city);
-      const row = acc[key] || (acc[key] = { retailers: 0, single: 0, multiple: 0, notVisited: 0, visits: 0 });
-      const n = visitsPerRetailer.get(r.id) || 0;
-      row.retailers++;
-      row.visits += n;
-      if (n === 0) row.notVisited++;
-      else if (n === 1) row.single++;
-      else row.multiple++;
-    });
-    return acc;
   }, [filtered, retailers, salesmen, selectedSalesmen]);
 
   const linkedCities = useMemo(() => {
     const set = new Map<string, string>();
     [...retailers.map((r) => r.city), ...salesmen.map((s) => s.city)].forEach((c) => {
-      const city = (c || "").trim();
-      if (!city) return;
-      const key = normalizeCity(city);
-      if (!set.has(key)) set.set(key, key);
+      const key = normalizeCity(c || "");
+      if (key && !set.has(key)) set.set(key, key);
     });
     return Array.from(set.values()).sort((a, b) => a.localeCompare(b));
   }, [retailers, salesmen]);
@@ -2254,29 +2262,41 @@ function ReportsPanels({
     [linkedCities, selectedCities]
   );
 
-  const EMPTY_CITY = { retailers: 0, single: 0, multiple: 0, notVisited: 0, visits: 0 };
-
   const cityRows = useMemo(
-    () => [
-      ...ALWAYS_SHOWN_CITIES.map((c) => ({ city: c, permanent: true, ...(cityStats[c] || EMPTY_CITY) })),
-      ...selectedCities.map((c) => ({ city: c, permanent: false, ...(cityStats[c] || EMPTY_CITY) })),
-    ],
-    [cityStats, selectedCities]
+    () =>
+      [...ALWAYS_SHOWN_CITIES, ...selectedCities].map((c) => ({
+        city: c,
+        permanent: ALWAYS_SHOWN_CITIES.includes(c),
+        ...(cityReport.cities.get(c) ?? emptyCityTotals()),
+      })),
+    [cityReport, selectedCities]
   );
 
+  // Where the rest of the shops and visits are, so the figures always add up to the totals.
+  const shownTotals = cityRows.reduce((sum, r) => ({ shops: sum.shops + r.retailers, visits: sum.visits + r.visits }), { shops: 0, visits: 0 });
+  const otherCities = Array.from(cityReport.cities)
+    .filter(([city]) => !cityRows.some((r) => r.city === city))
+    .sort((a, b) => b[1].visits - a[1].visits || b[1].retailers - a[1].retailers);
+  const otherTotals = otherCities.reduce((sum, [, t]) => ({ shops: sum.shops + t.retailers, visits: sum.visits + t.visits }), { shops: 0, visits: 0 });
+  const otherCitiesVisited = otherCities.filter(([, t]) => t.visits > 0);
+  const addCity = (city: string) => setSelectedCities((prev) => (prev.includes(city) ? prev : [...prev, city]));
 
-
-  // Recovery and complaint visits are counted inside "Visits", so split them out to make the parts add up.
+  // Each visit sits in exactly one part, so the parts add up to the number on the heading.
   const visitSegments = [
-    {
-      key: "Regular Visits",
-      count: Math.max(0, activityCounts["Visits"] - activityCounts["Recovery Visits"] - activityCounts["Complaints Visits"]),
-      bg: "bg-indigo-500",
-    },
-    { key: "Recovery Visits", count: activityCounts["Recovery Visits"], bg: "bg-amber-500" },
-    { key: "Complaint Visits", count: activityCounts["Complaints Visits"], bg: "bg-rose-500" },
-    { key: "Others Reasons", count: activityCounts["Others Reasons"], bg: "bg-slate-500" },
+    { key: "Regular Visits", count: activityCounts.regular, bg: "bg-indigo-500" },
+    { key: "Recovery Visits", count: activityCounts.recovery, bg: "bg-amber-500" },
+    { key: "Complaint Visits", count: activityCounts.complaint, bg: "bg-rose-500" },
+    { key: "Others Reasons", count: activityCounts.others, bg: "bg-slate-500" },
+    ...(activityCounts.notVisited ? [{ key: "Not Visited", count: activityCounts.notVisited, bg: "bg-pink-400" }] : []),
+    ...(activityCounts.noUpdate ? [{ key: "No Update", count: activityCounts.noUpdate, bg: "bg-slate-400" }] : []),
   ];
+
+  const periodDate = (key: string) => formatAppDate(new Date(appDayStartMs(key)), { day: "numeric", month: "short", year: "numeric" });
+  const byPickedSalesmen = (v: Visit) => selectedSalesmen.length === 0 || selectedSalesmen.includes(v.salesman);
+  const today = appDateKey();
+  // Visits the current choices leave out, said out loud so they don't look lost.
+  const newerLeftOut = visits.filter((v) => byPickedSalesmen(v) && appDateKey(v.date) > to && appDateKey(v.date) <= today).length;
+  const otherSalesmenLeftOut = selectedSalesmen.length ? filterVisitsForReport(visits, from, to).length - filtered.length : 0;
 
   const selectionSummary =
     selectedSalesmen.length === 0
@@ -2291,19 +2311,32 @@ function ReportsPanels({
         <h3 className="text-sm font-semibold flex items-center gap-1.5"><BarChart3 className="w-4 h-4 text-muted-foreground" /> Reports &amp; Analysis</h3>
         <ExportCsvDialog visits={salesmanVisits} retailers={retailers} defaultFrom={from} defaultTo={to} />
       </div>
-      <div className="-mt-1 space-y-0.5 text-[0.625rem] text-muted-foreground">
-        <p className="flex items-start gap-1">
-          <Users className="w-3 h-3 mt-px shrink-0" />
-          <span>
-            Salesmen:{" "}
-            <b className="text-foreground">
-              {selectedSalesmen.length ? selectedSalesmen.join(", ") : `All (${sortedSalesmen.length})`}
-            </b>
-          </span>
+      <div className="space-y-1.5 rounded-xl border-2 border-primary/40 bg-primary/10 px-3 py-2">
+        <div className="flex items-center justify-between gap-2">
+          <p className="flex min-w-0 items-center gap-1.5 text-sm font-bold text-primary">
+            <CalendarIcon className="h-4 w-4 shrink-0" />
+            <span>{periodDate(from)} – {periodDate(to)}</span>
+          </p>
+          <Button type="button" size="sm" variant="outline" className="h-7 shrink-0 text-xs" onClick={onChangePeriod}>Change</Button>
+        </div>
+        <p className="text-xs text-foreground">
+          <b className="tabular-nums">{filtered.length}</b> visit{filtered.length === 1 ? "" : "s"} counted · Salesmen:{" "}
+          <b>{selectedSalesmen.length ? selectedSalesmen.join(", ") : `All (${sortedSalesmen.length})`}</b>
         </p>
-        <p className="flex items-center gap-1">
-          <CalendarIcon className="w-3 h-3 shrink-0" /> {from} to {to} · {filtered.length} visits in range · change in Adjust View
-        </p>
+        {newerLeftOut > 0 && (
+          <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs font-semibold text-amber-700 dark:text-amber-300">
+            <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
+            {newerLeftOut} newer visit{newerLeftOut === 1 ? " is" : "s are"} after this period and not counted.
+            <button type="button" className="underline" onClick={onIncludeToday}>Include up to today</button>
+          </p>
+        )}
+        {otherSalesmenLeftOut > 0 && (
+          <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs font-semibold text-amber-700 dark:text-amber-300">
+            <Users className="h-3.5 w-3.5 shrink-0" />
+            {otherSalesmenLeftOut} visit{otherSalesmenLeftOut === 1 ? "" : "s"} by other salesmen not counted.
+            <button type="button" className="underline" onClick={onAllSalesmen}>Show all salesmen</button>
+          </p>
+        )}
       </div>
 
       <CollapsibleSection compact title="Visit Status" badge={filtered.length} subtitle={selectionSummary}>
@@ -2312,9 +2345,12 @@ function ReportsPanels({
           view={views.status}
           footer={
             <div className="flex flex-wrap gap-x-3 gap-y-0.5 pt-1.5 border-t text-[0.625rem] text-muted-foreground">
-              <span><b className="text-foreground tabular-nums">{activityCounts["City Visits"]}</b> Cities</span>
-              <span><b className="text-foreground tabular-nums">{activityCounts["Areas Visited"]}</b> Areas</span>
-              <span><b className="text-foreground tabular-nums">{activityCounts["Shops Visited"]}</b> Shops</span>
+              <span><b className="text-foreground tabular-nums">{activityCounts.cities}</b> Cities</span>
+              <span><b className="text-foreground tabular-nums">{activityCounts.areas}</b> Areas</span>
+              <span><b className="text-foreground tabular-nums">{activityCounts.shops}</b> Shops</span>
+              {activityCounts.missingShop > 0 && (
+                <span>· <b className="text-foreground tabular-nums">{activityCounts.missingShop}</b> visit{activityCounts.missingShop === 1 ? "" : "s"} to shops no longer in the list</span>
+              )}
             </div>
           }
         />
@@ -2324,6 +2360,12 @@ function ReportsPanels({
         <SegmentViews
           segments={OUTCOMES.map((o) => ({ key: o, count: outcomeCounts[o], ...OUTCOME_SEG[o] }))}
           view={views.outcome}
+          footer={
+            <div className="flex flex-wrap gap-x-4 gap-y-0.5 border-t pt-1.5 text-xs">
+              <span>Success rate <b className="tabular-nums text-emerald-700 dark:text-emerald-300">{success.successRate}%</b> <span className="text-[0.625rem] text-muted-foreground">({success.successful.length} Successful + Satisfactory of {success.made})</span></span>
+              <span>Satisfaction level <b className="tabular-nums text-teal-700 dark:text-teal-300">{success.satisfactionLevel}%</b> <span className="text-[0.625rem] text-muted-foreground">({success.satisfactory.length} of {success.made})</span></span>
+            </div>
+          }
         />
       </CollapsibleSection>
 
@@ -2332,7 +2374,7 @@ function ReportsPanels({
           <span className="inline-flex items-center gap-1"><span className="h-2 w-2 rounded-full bg-yellow-400" />Single Visit</span>
           <span className="inline-flex items-center gap-1"><span className="h-2 w-2 rounded-full bg-green-400" />Multiple Visits</span>
           <span className="inline-flex items-center gap-1"><span className="h-2 w-2 rounded-full bg-red-300" />Not Visited</span>
-          <span className="text-muted-foreground">· Numbers: Retailers / Single / Multiple / Not Visited</span>
+          <span className="text-muted-foreground">· Numbers: Retailers / Single / Multiple / Not Visited · Visits</span>
         </div>
         <CityViews
           rows={cityRows}
@@ -2343,7 +2385,7 @@ function ReportsPanels({
           <Field label="Add city">
             <Select
               value=""
-              onValueChange={(v) => setSelectedCities((prev) => (prev.includes(v) ? prev : [...prev, v]))}
+              onValueChange={addCity}
             >
               <SelectTrigger>
                 <SelectValue placeholder={selectableCities.length ? "Select a city" : "All cities are shown"} />
@@ -2356,6 +2398,46 @@ function ReportsPanels({
             </Select>
           </Field>
         </div>
+
+        {otherCitiesVisited.length > 0 && (
+          <div className="mt-2">
+            <p className="text-[0.625rem] font-medium text-muted-foreground">Other cities with visits in this period (tap to add)</p>
+            <div className="mt-1 flex max-h-24 flex-wrap gap-1 overflow-y-auto">
+              {otherCitiesVisited.map(([city, t]) => (
+                <button
+                  key={city}
+                  type="button"
+                  onClick={() => addCity(city)}
+                  className="inline-flex items-center gap-1 rounded-full border bg-background px-2 py-1 text-[0.6875rem] hover:bg-muted"
+                >
+                  <Plus className="h-3 w-3" />
+                  {city} <b className="tabular-nums">{t.visits}</b>
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+
+        <dl className="mt-2 space-y-1 border-t pt-2 text-[0.6875rem]">
+          <div>
+            <dt className="inline font-semibold">Visits {cityReport.visits}</dt>
+            <dd className="inline text-muted-foreground">
+              {" "}= cities above {shownTotals.visits} + other cities {otherTotals.visits} + no city {cityReport.visitsWithoutCity} + shop no longer in list {cityReport.visitsShopMissing}
+            </dd>
+          </div>
+          <div>
+            <dt className="inline font-semibold">Retailers {cityReport.shops}</dt>
+            <dd className="inline text-muted-foreground">
+              {" "}= cities above {shownTotals.shops} + other cities {otherTotals.shops} + no city entered {cityReport.shopsWithoutCity}
+              {cityReport.duplicateShops > 0 && ` · includes ${cityReport.duplicateShops} marked duplicate`}
+            </dd>
+          </div>
+          {cityReport.missingShopTotal > 0 && (
+            <div className="text-amber-700 dark:text-amber-300">
+              {cityReport.missingShopTotal} visit{cityReport.missingShopTotal === 1 ? " belongs" : "s belong"} to a shop that has been deleted from Retailers.
+            </div>
+          )}
+        </dl>
       </CollapsibleSection>
     </div>
   );
@@ -2496,7 +2578,7 @@ function SegmentViews({
   );
 }
 
-type CityRow = { city: string; permanent: boolean; retailers: number; single: number; multiple: number; notVisited: number };
+type CityRow = { city: string; permanent: boolean; retailers: number; single: number; multiple: number; notVisited: number; visits: number };
 
 /**
  * City wise tiles (sized by retailer count) and ranked bars (longest = most retailers), each split into
@@ -2508,7 +2590,7 @@ function CityViews({ rows, view, onRemove }: { rows: CityRow[]; view: ChartView;
   const max = Math.max(1, ...rows.map((r) => r.retailers));
   const hover = (key: string) => ({ onPointerEnter: () => setActive(key), onPointerLeave: () => setActive(null) });
   const dim = (key: string) => (active !== null && active !== key ? "opacity-40" : "");
-  const detail = (r: CityRow) => `${r.city}: ${r.retailers} retailers · ${r.single} single · ${r.multiple} multiple · ${r.notVisited} not visited`;
+  const detail = (r: CityRow) => `${r.city}: ${r.retailers} retailers · ${r.single} single · ${r.multiple} multiple · ${r.notVisited} not visited · ${r.visits} visit${r.visits === 1 ? "" : "s"}`;
   const share = (n: number, r: CityRow) => `${(n / (r.retailers || 1)) * 100}%`;
 
   const split = (r: CityRow) => (
@@ -2549,8 +2631,9 @@ function CityViews({ rows, view, onRemove }: { rows: CityRow[]; view: ChartView;
             {removeBtn(r)}
           </div>
           <span className="text-sm font-semibold leading-none tabular-nums">
-            {r.retailers} <span className="text-[0.625rem] font-normal opacity-90">retailers</span>
+            {r.retailers} <span className="text-[0.625rem] font-normal opacity-90">retailer{r.retailers === 1 ? "" : "s"}</span>
           </span>
+          <span className="text-[0.625rem] leading-tight">{r.visits} visit{r.visits === 1 ? "" : "s"}</span>
           <div className="mt-1 flex h-1.5 overflow-hidden rounded-full bg-foreground/10">{split(r)}</div>
         </div>
       ))}
@@ -2571,6 +2654,7 @@ function CityViews({ rows, view, onRemove }: { rows: CityRow[]; view: ChartView;
               <span className="text-yellow-600 dark:text-yellow-400">{r.single}</span>/
               <span className="text-green-600 dark:text-green-400">{r.multiple}</span>/
               <span className="text-red-600 dark:text-red-400">{r.notVisited}</span>
+              <span className="ml-1 font-semibold text-foreground">· {r.visits} visit{r.visits === 1 ? "" : "s"}</span>
             </span>
           </div>
           <div className="h-2.5 rounded-full bg-muted overflow-hidden">
@@ -3556,6 +3640,10 @@ function SuperUserPinDialog({
   );
 }
 
+/** Column widths shared by the Retailers header and its rows on desktop. */
+const RETAILER_ROW =
+  "grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 lg:grid-cols-[minmax(0,1.5fr)_minmax(0,1.4fr)_2.5rem_minmax(0,1fr)_7rem_9rem_4.5rem]";
+
 function Retailers({
   retailers,
   salesmen,
@@ -3614,8 +3702,12 @@ function Retailers({
   const toggleGroup = (k: string) =>
     setOpenGroups((prev) => (prev.includes(k) ? prev.filter((x) => x !== k) : [...prev, k]));
 
+  const visitsOf = (ids: Set<string>) => store.getVisits().filter((v) => ids.has(v.retailerId)).length;
+  const keptVisitsWarning = (n: number) =>
+    n ? ` ${n} recorded visit${n === 1 ? "" : "s"} will stay in History as "Unknown shop" and leave City wise Analysis.` : "";
+
   const remove = (id: string) => {
-    if (!confirm("Delete this retailer?")) return;
+    if (!confirm(`Delete this retailer?${keptVisitsWarning(visitsOf(new Set([id])))}`)) return;
     store.setRetailers(store.getRetailers().filter((r) => r.id !== id));
     refresh();
   };
@@ -3766,6 +3858,13 @@ function Retailers({
         });
     }
     store.setRetailers(next);
+    // Visits recorded against the removed copy move to the shop that stays, so none are orphaned.
+    if (mode !== "keep" && original) {
+      const visits = store.getVisits();
+      if (visits.some((v) => v.retailerId === copy.id)) {
+        store.setVisits(visits.map((v) => (v.retailerId === copy.id ? { ...v, retailerId: original.id } : v)));
+      }
+    }
     toast.success(mode === "keep" ? "Both shops kept" : mode === "delete" ? "New copy deleted" : "Existing shop updated");
     refresh();
   };
@@ -3878,7 +3977,7 @@ function Retailers({
       <SuperUserPinDialog
         open={confirmOpen}
         title={`Delete ${selectedIds.length} Retailer${selectedIds.length === 1 ? "" : "s"}?`}
-        description="This permanently removes the selected retailers and cannot be undone. A Super User must enter their PIN twice to authorize it."
+        description={`This permanently removes the selected retailers and cannot be undone.${confirmOpen ? keptVisitsWarning(visitsOf(new Set(selectedIds))) : ""} A Super User must enter their PIN twice to authorize it.`}
         onCancel={() => setConfirmOpen(false)}
         onConfirmed={bulkDelete}
       />
@@ -3933,14 +4032,23 @@ function Retailers({
           </p>
         </div>
       ) : (
-        <ul className="space-y-2">
+        <div className="overflow-hidden rounded-xl border bg-card">
+          <div className={`${RETAILER_ROW} hidden border-b bg-muted/40 px-3 py-1.5 text-[0.6875rem] font-medium text-muted-foreground lg:grid`}>
+            <span>Shop</span>
+            <span>City · Area</span>
+            <span>Cat.</span>
+            <span>Owner</span>
+            <span>Phone</span>
+            <span>Salesman</span>
+            <span className="justify-self-end">Edit</span>
+          </div>
           {groups.map((g) => {
             const isOpen = openGroups.includes(g.key);
             const groupIds = g.items.map((r) => r.id);
             const groupSelected = groupIds.filter((id) => selectedIds.includes(id)).length;
             return (
-              <li key={g.key} className="bg-card border rounded-2xl overflow-hidden transition-shadow hover:shadow-md">
-                <div className="flex items-center transition-colors hover:bg-muted/50">
+              <section key={g.key} className="border-b last:border-b-0">
+                <div className="flex items-center bg-muted/30 transition-colors hover:bg-muted/60">
                   {selectMode && (
                     <Checkbox
                       className="ml-3 shrink-0"
@@ -3952,81 +4060,94 @@ function Retailers({
                   <button
                     type="button"
                     onClick={() => toggleGroup(g.key)}
-                    className="flex-1 min-w-0 flex items-center justify-between gap-2 p-3 text-left"
+                    aria-expanded={isOpen}
+                    className="flex min-h-10 min-w-0 flex-1 items-center justify-between gap-2 px-3 py-1.5 text-left"
                   >
-                    <span className="flex items-center gap-2.5 min-w-0">
-                      <ChevronDown className={`w-4 h-4 shrink-0 transition-transform ${isOpen ? "rotate-180" : ""}`} />
-                      <InitialAvatar name={g.label} className="h-7 w-7 text-[0.6875rem]" />
-                      <span className="text-sm font-medium truncate">{g.label}</span>
+                    <span className="flex min-w-0 items-center gap-1.5">
+                      <ChevronDown className={`w-3.5 h-3.5 shrink-0 transition-transform ${isOpen ? "" : "-rotate-90"}`} />
+                      <InitialAvatar name={g.label} className="h-6 w-6 text-[0.625rem]" />
+                      <span className="truncate text-xs font-semibold">{g.label}</span>
                     </span>
-                    <Badge variant="secondary" className="text-[0.625rem] shrink-0">{g.items.length}</Badge>
+                    <span className="shrink-0 text-[0.6875rem] tabular-nums text-muted-foreground">
+                      {g.items.length} shop{g.items.length === 1 ? "" : "s"}
+                    </span>
                   </button>
                 </div>
 
                 {isOpen && (
-                  <ul className="border-t divide-y">
+                  <ul className="divide-y border-t">
                     {g.items.map((r) => (
-                      <li key={r.id} className="px-3 py-3 grid grid-cols-[minmax(0,1fr)_auto] items-start gap-3 transition-colors hover:bg-muted/30 lg:flex lg:items-center lg:py-2">
-                        <div className="min-w-0 flex-1 flex items-start gap-2.5">
-                          {selectMode && (
-                            <Checkbox
-                              className="mt-2.5 shrink-0"
-                              aria-label={`Select ${r.name}`}
-                              checked={selectedIds.includes(r.id)}
-                              onCheckedChange={() => toggleOne(r.id)}
-                            />
-                          )}
-                          <InitialAvatar name={r.name} className="h-8 w-8 text-xs mt-0.5 sm:mt-0" />
-                          <div className="min-w-0 flex-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-[0.6875rem] text-muted-foreground">
-                            <span className="w-full text-sm font-medium text-foreground truncate sm:w-auto sm:max-w-[40%]">{r.name}</span>
+                      <li key={r.id} className="px-3 py-2 transition-colors hover:bg-muted/40">
+                        <div className={RETAILER_ROW}>
+                          <div className="order-1 flex min-w-0 items-center gap-1.5">
+                            {selectMode && (
+                              <Checkbox
+                                className="shrink-0"
+                                aria-label={`Select ${r.name}`}
+                                checked={selectedIds.includes(r.id)}
+                                onCheckedChange={() => toggleOne(r.id)}
+                              />
+                            )}
+                            <span className="truncate text-sm font-medium" title={r.name}>{r.name}</span>
                             {isDupCopy(r) && (
                               <button
                                 type="button"
                                 onClick={() => setDupOpen(true)}
-                                className="rounded-full bg-amber-100 px-1.5 py-0.5 text-[0.625rem] font-semibold text-amber-800 dark:bg-amber-950 dark:text-amber-300"
+                                className="shrink-0 rounded-full bg-amber-100 px-1.5 py-0.5 text-[0.625rem] font-semibold text-amber-800 dark:bg-amber-950 dark:text-amber-300"
                               >
                                 Duplicate
                               </button>
                             )}
-                            {r.category && <CategoryBadge category={r.category} />}
-                            {r.owner && <span className="truncate">{r.owner}</span>}
-                            {r.phone && <span className="truncate">{r.phone}</span>}
-                            {[r.address, r.area, r.city].filter(Boolean).length > 0 && (
-                              <span className="truncate">{[r.address, r.area, r.city].filter(Boolean).join(", ")}</span>
-                            )}
-                            {r.notes && <span className="truncate">{r.notes}</span>}
-                            {r.addedByName && canSeeAddedBy(r) && <span className="truncate">Added by: {r.addedByName}</span>}
                           </div>
-                        </div>
 
-                        <div className="col-span-2 flex w-full items-center justify-end gap-2 lg:col-span-1 lg:w-auto">
-                          <Select value={r.salesmanId ?? "none"} onValueChange={(v) => assign(r.id, v)}>
-                            <SelectTrigger className="h-10 min-w-0 flex-1 text-xs sm:w-[140px] sm:flex-none"><SelectValue placeholder="Unassigned" /></SelectTrigger>
-                            <SelectContent>
-                              <SelectItem value="none">Unassigned</SelectItem>
-                              {sortedSalesmen.map((s) => <SelectItem key={s.id} value={s.id}>{s.name}</SelectItem>)}
-                            </SelectContent>
-                          </Select>
-                          <Dialog open={editing?.id === r.id} onOpenChange={(o) => setEditing(o ? r : null)}>
-                            <DialogTrigger asChild>
-                              <Button variant="outline" size="icon" className="h-10 w-10 shrink-0" aria-label={`Edit ${r.name}`}><Pencil className="w-4 h-4" /></Button>
-                            </DialogTrigger>
-                            {editing?.id === r.id && (
-                              <RetailerDialog salesmen={sortedSalesmen} currentUser={currentUser} initial={r} onSaved={() => { refresh(); setEditing(null); }} />
-                            )}
-                          </Dialog>
-                          <Button variant="outline" size="icon" className="h-10 w-10 shrink-0" onClick={() => remove(r.id)} aria-label={`Delete ${r.name}`}>
-                            <Trash2 className="w-4 h-4 text-destructive" />
-                          </Button>
+                          <PlaceText city={visitCity(undefined, r)} area={visitArea(undefined, r)} className="order-3 col-span-2 lg:order-2 lg:col-span-1" />
+
+                          <div className="order-4 col-span-2 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 text-[0.6875rem] text-muted-foreground lg:contents">
+                            <span className="lg:order-3">
+                              {r.category ? <CategoryBadge category={r.category} /> : <span className="hidden lg:inline">—</span>}
+                            </span>
+                            <span className="min-w-0 truncate lg:order-4" title={r.owner}>{r.owner || <span className="hidden lg:inline">—</span>}</span>
+                            <span className="min-w-0 truncate tabular-nums lg:order-5" title={r.phone}>{r.phone || <span className="hidden lg:inline">—</span>}</span>
+                          </div>
+
+                          <div className="order-5 col-span-2 min-w-0 lg:order-6 lg:col-span-1">
+                            <Select value={r.salesmanId ?? "none"} onValueChange={(v) => assign(r.id, v)}>
+                              <SelectTrigger className="h-8 w-full text-xs" aria-label={`Salesman for ${r.name}`}><SelectValue placeholder="Unassigned" /></SelectTrigger>
+                              <SelectContent>
+                                <SelectItem value="none">Unassigned</SelectItem>
+                                {sortedSalesmen.map((s) => <SelectItem key={s.id} value={s.id}>{s.name}</SelectItem>)}
+                              </SelectContent>
+                            </Select>
+                          </div>
+
+                          <div className="order-2 flex shrink-0 items-center gap-1 justify-self-end lg:order-7">
+                            <Dialog open={editing?.id === r.id} onOpenChange={(o) => setEditing(o ? r : null)}>
+                              <DialogTrigger asChild>
+                                <Button variant="ghost" size="icon" className="h-8 w-8 shrink-0" aria-label={`Edit ${r.name}`}><Pencil className="w-4 h-4 text-muted-foreground" /></Button>
+                              </DialogTrigger>
+                              {editing?.id === r.id && (
+                                <RetailerDialog salesmen={sortedSalesmen} currentUser={currentUser} initial={r} onSaved={() => { refresh(); setEditing(null); }} />
+                              )}
+                            </Dialog>
+                            <Button variant="ghost" size="icon" className="h-8 w-8 shrink-0" onClick={() => remove(r.id)} aria-label={`Delete ${r.name}`}>
+                              <Trash2 className="w-4 h-4 text-destructive" />
+                            </Button>
+                          </div>
+
+                          {(r.address || r.notes || (r.addedByName && canSeeAddedBy(r))) && (
+                            <div className="order-8 col-span-full line-clamp-1 text-[0.6875rem] text-muted-foreground/80">
+                              {[r.address, r.notes, r.addedByName && canSeeAddedBy(r) ? `Added by: ${r.addedByName}` : ""].filter(Boolean).join(" · ")}
+                            </div>
+                          )}
                         </div>
                       </li>
                     ))}
                   </ul>
                 )}
-              </li>
+              </section>
             );
           })}
-        </ul>
+        </div>
       )}
 
     </div>
@@ -4632,6 +4753,10 @@ function Team({
 }
 
 /* ---------------- Salesmen ---------------- */
+/** Column widths shared by the Salesmen header and its rows on desktop. */
+const SALESMAN_ROW =
+  "grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 lg:grid-cols-[minmax(0,1.4fr)_minmax(0,1.4fr)_7.5rem_4.5rem_6rem_4.5rem_5.5rem_4.5rem]";
+
 function Salesmen({
   salesmen,
   visits,
@@ -4657,10 +4782,11 @@ function Salesmen({
   const statsFor = (s: Salesman) => {
     const own = visits.filter((v) => v.salesman === s.name);
     const monthVisits = own.filter((v) => appMonthKey(v.date) === thisMonth);
-    const successful = monthVisits.filter((v) => v.outcome === "Successful" || v.outcome === "Satisfactory");
-    const successRate = monthVisits.length ? Math.round((successful.length / monthVisits.length) * 100) : null;
+    const summary = successSummary(monthVisits);
+    const successRate = summary.made ? summary.successRate : null;
     const assigned = retailers.filter((r) => r.salesmanId === s.id).length;
-    return { monthCount: monthVisits.length, successRate, assigned };
+    const satisfaction = summary.made ? summary.satisfactionLevel : null;
+    return { monthCount: monthVisits.length, successRate, satisfaction, assigned };
   };
 
   const remove = (id: string) => {
@@ -4690,43 +4816,52 @@ function Salesmen({
           <p className="text-xs text-muted-foreground mt-1">{salesmen.length ? "Try a different search." : "Tap \"Add\" above to add your first salesman."}</p>
         </div>
       ) : (
-        <ul className="space-y-2">
-          {filtered.map((s) => {
-            const stats = statsFor(s);
-            return (
-              <li key={s.id} className="bg-card border rounded-2xl p-4 transition-shadow hover:shadow-md">
-                <div className="flex justify-between gap-3">
-                  <div className="min-w-0 flex-1 flex items-start gap-3">
-                    <InitialAvatar name={s.name} className="h-10 w-10 text-sm mt-0.5" />
-                    <div className="min-w-0">
-                      <div className="font-medium text-sm">{s.name}</div>
-                      <div className="text-xs text-muted-foreground mt-1 space-y-0.5">
-                        {(s.city || s.region) && <div className="flex items-center gap-1.5"><MapPin className="w-3 h-3" />{[s.city, s.region].filter(Boolean).join(", ")}</div>}
-                        {s.mobile && <div className="flex items-center gap-1.5"><Phone className="w-3 h-3" />{s.mobile}</div>}
-                      </div>
+        <div className="overflow-hidden rounded-xl border bg-card">
+          <div className={`${SALESMAN_ROW} hidden border-b bg-muted/40 px-3 py-1.5 text-[0.6875rem] font-medium text-muted-foreground lg:grid`}>
+            <span>Salesman</span>
+            <span>City · Region</span>
+            <span>Mobile</span>
+            <span className="text-right">Retailers</span>
+            <span className="text-right">Visits (month)</span>
+            <span className="text-right">Success</span>
+            <span className="text-right">Satisfaction</span>
+            <span className="justify-self-end">Edit</span>
+          </div>
+          <ul className="divide-y">
+            {filtered.map((s) => {
+              const stats = statsFor(s);
+              const tone = stats.successRate === null ? "" : stats.successRate >= 50 ? "text-emerald-700 dark:text-emerald-300" : "text-amber-700 dark:text-amber-300";
+              return (
+                <li key={s.id} className="px-3 py-2 transition-colors hover:bg-muted/40">
+                  <div className={SALESMAN_ROW}>
+                    <div className="order-1 flex min-w-0 items-center gap-2">
+                      <InitialAvatar name={s.name} className="h-6 w-6 shrink-0 text-[0.625rem]" />
+                      <span className="truncate text-sm font-medium" title={s.name}>{s.name}</span>
+                    </div>
+                    <span className="order-3 col-span-2 flex min-w-0 items-center gap-1 text-[0.6875rem] text-muted-foreground lg:order-2 lg:col-span-1">
+                      <MapPin className="h-3 w-3 shrink-0" />
+                      <span className="truncate">{[normalizeCity(s.city || ""), s.region].filter(Boolean).join(" · ") || "No city"}</span>
+                    </span>
+                    <span className="order-4 col-span-2 flex min-w-0 items-center gap-1 text-[0.6875rem] tabular-nums text-muted-foreground lg:order-3 lg:col-span-1">
+                      <Phone className="h-3 w-3 shrink-0" />
+                      <span className="truncate">{s.mobile || "—"}</span>
+                    </span>
+                    <div className="order-5 col-span-2 flex flex-wrap gap-x-3 gap-y-0.5 text-[0.6875rem] tabular-nums text-muted-foreground lg:contents">
+                      <span className="lg:order-4 lg:text-right"><b className="text-foreground">{stats.assigned}</b><span className="lg:hidden"> retailers</span></span>
+                      <span className="lg:order-5 lg:text-right"><b className="text-foreground">{stats.monthCount}</b><span className="lg:hidden"> visits this month</span></span>
+                      <span className="lg:order-6 lg:text-right"><b className={tone || "text-foreground"}>{stats.successRate === null ? "—" : `${stats.successRate}%`}</b><span className="lg:hidden"> success</span></span>
+                      <span className="lg:order-7 lg:text-right"><b className="text-foreground">{stats.satisfaction === null ? "—" : `${stats.satisfaction}%`}</b><span className="lg:hidden"> satisfaction</span></span>
+                    </div>
+                    <div className="order-2 flex shrink-0 items-center gap-1 justify-self-end lg:order-8">
+                      <Button variant="ghost" size="icon" className="h-8 w-8" aria-label={`Edit ${s.name}`} onClick={() => setEditing(s)}><Pencil className="w-4 h-4 text-muted-foreground" /></Button>
+                      <Button variant="ghost" size="icon" className="h-8 w-8" aria-label={`Delete ${s.name}`} onClick={() => remove(s.id)}><Trash2 className="w-4 h-4 text-muted-foreground" /></Button>
                     </div>
                   </div>
-                  <div className="flex shrink-0 items-start">
-                    <Button variant="ghost" size="icon" aria-label={`Edit ${s.name}`} onClick={() => setEditing(s)}><Pencil className="w-4 h-4 text-muted-foreground" /></Button>
-                    <Button variant="ghost" size="icon" aria-label={`Delete ${s.name}`} onClick={() => remove(s.id)}><Trash2 className="w-4 h-4 text-muted-foreground" /></Button>
-                  </div>
-                </div>
-                <div className="mt-3 flex flex-wrap items-center gap-1.5 border-t pt-3">
-                  <Badge variant="secondary" className="text-[0.625rem] font-normal">{stats.assigned} retailer{stats.assigned === 1 ? "" : "s"}</Badge>
-                  <Badge variant="secondary" className="text-[0.625rem] font-normal">{stats.monthCount} visit{stats.monthCount === 1 ? "" : "s"} this month</Badge>
-                  {stats.successRate !== null && (
-                    <Badge
-                      variant="secondary"
-                      className={`text-[0.625rem] font-normal ${stats.successRate >= 50 ? "bg-emerald-100 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300" : "bg-amber-100 text-amber-700 dark:bg-amber-950 dark:text-amber-300"}`}
-                    >
-                      {stats.successRate}% success
-                    </Badge>
-                  )}
-                </div>
-              </li>
-            );
-          })}
-        </ul>
+                </li>
+              );
+            })}
+          </ul>
+        </div>
       )}
 
       <Dialog open={!!editing} onOpenChange={(o) => !o && setEditing(null)}>
@@ -5258,6 +5393,8 @@ function SettingsPanel({
 
       <DisplayPanel />
 
+      <Documents />
+
       {currentUser?.role === "Super Admin" && <SystemMonitor />}
 
       {allow("setting.theme") && <ThemePanel />}
@@ -5351,6 +5488,7 @@ function VisitsTab({
   salesmen,
   refresh,
   allowed,
+  userKey,
   picked,
   onPickedChange,
 }: {
@@ -5359,6 +5497,8 @@ function VisitsTab({
   salesmen: Salesman[];
   refresh: () => void;
   allowed: (p: string) => boolean;
+  /** Whose saved period to use on this device. */
+  userKey: string;
   picked: string[] | null;
   onPickedChange: (selected: string[]) => void;
 }) {
@@ -5368,9 +5508,19 @@ function VisitsTab({
   const [open, setOpen] = useState(false);
   const [view, setView] = useState<VisitsView>("shops");
   const [newOpen, setNewOpen] = useState(false);
-  const [preset, setPreset] = useState<VisitRangePreset>("month");
-  const [customFrom, setCustomFrom] = useState("");
-  const [customTo, setCustomTo] = useState("");
+  // The chosen period stays until the user changes it: across tabs, restarts and sign-ins.
+  const periodKey = `ov_visits_period_${userKey}`;
+  const [saved] = useState(() => readSavedPeriod(periodKey));
+  const [preset, setPreset] = useState<VisitRangePreset>(saved.preset);
+  const [customFrom, setCustomFrom] = useState(saved.from);
+  const [customTo, setCustomTo] = useState(saved.to);
+  useEffect(() => {
+    try {
+      localStorage.setItem(periodKey, JSON.stringify({ preset, from: customFrom, to: customTo }));
+    } catch {
+      /* the period just won't be remembered */
+    }
+  }, [periodKey, preset, customFrom, customTo]);
   const presetRangeNow = visitRangeForPreset(preset);
   const fromDate = preset === "custom" ? customFrom : presetRangeNow.from;
   const toDate = preset === "custom" ? customTo : presetRangeNow.to;
@@ -5544,6 +5694,11 @@ function VisitsTab({
           </div>
         )}
 
+        <p aria-live="polite" className="flex items-center gap-2 rounded-xl border-2 border-primary/40 bg-primary/10 px-3 py-2 text-sm font-bold text-primary">
+          <CalendarIcon className="h-4 w-4 shrink-0" />
+          <span>{periodTitle(preset, fromDate, toDate)}</span>
+        </p>
+
         {open && (
           <div className="rounded-xl border bg-card p-3">
             <div className="mb-1 flex items-center justify-between">
@@ -5641,6 +5796,26 @@ function VisitsTab({
       )}
     </div>
   );
+}
+
+function readSavedPeriod(key: string): { preset: VisitRangePreset; from: string; to: string } {
+  try {
+    const saved = JSON.parse(localStorage.getItem(key) || "null") as { preset?: unknown; from?: unknown; to?: unknown } | null;
+    const preset = (["today", "week", "month", "all", "custom"] as const).find((p) => p === saved?.preset);
+    const text = (x: unknown) => (typeof x === "string" ? x : "");
+    if (preset) return { preset, from: text(saved?.from), to: text(saved?.to) };
+  } catch {
+    /* fall back to this month */
+  }
+  return { preset: "month", from: "", to: "" };
+}
+
+/** The Visits period written out, e.g. "This month: 1 Dec 2026 – 6 Dec 2026". */
+function periodTitle(preset: VisitRangePreset, from: string, to: string) {
+  const day = (key: string) => formatAppDate(new Date(appDayStartMs(key)), { day: "numeric", month: "short", year: "numeric" });
+  const dates = from && to ? (from === to ? day(from) : `${day(from)} – ${day(to)}`) : from ? `from ${day(from)}` : to ? `up to ${day(to)}` : "all dates";
+  const name = { today: "Today", week: "This week", month: "This month", all: "All time", custom: "Custom" }[preset];
+  return `${name}: ${dates}`;
 }
 
 /* ---------------- Shop coverage table ---------------- */

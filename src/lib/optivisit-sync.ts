@@ -1,9 +1,11 @@
 // Live cross-device sync for OptiVisit.
 // Mirrors the app's local data keys to a shared cloud table and keeps every
-// installed device up to date in realtime. Last write wins per data set.
+// installed device up to date in realtime. Changes made here and elsewhere are combined
+// record by record (see sync-merge.ts), so saving on one device never drops another's work.
 
 import { supabase } from "@/integrations/supabase/client";
 import { getData, inDatabase, onDataWrite, putData, syncMetaStore } from "@/lib/optivisit-db";
+import { marksOf, mergeData, sameData, type Marks } from "@/lib/sync-merge";
 
 /** Data sets that are shared between devices. */
 export const SYNC_KEYS = [
@@ -20,6 +22,11 @@ export const SYNC_KEYS = [
 ] as const;
 
 const K_DEVICE = "ov_device_id";
+/** Sets changed here that the cloud does not have yet (survives closing the app). */
+const K_DIRTY = "ov_sync_dirty";
+/** Fingerprints of each set as it was at the last sync. */
+const K_MARKS = "ov_sync_marks:";
+const RETRY_MS = 30_000;
 export const SYNC_EVENT = "ov-sync";
 
 type Meta = Record<string, string>;
@@ -66,50 +73,173 @@ export function isSyncOnline() {
   return online;
 }
 
-/** Push one local data set to the cloud. */
-async function push(key: string) {
-  const raw = getData(key);
-  if (raw === null) return;
-  let value: unknown;
+function readDirty(): Record<string, string> {
   try {
-    value = JSON.parse(raw);
+    return JSON.parse(localStorage.getItem(K_DIRTY) || "{}") as Record<string, string>;
   } catch {
-    return;
+    return {};
   }
+}
+
+let writes = 0;
+function setDirty(key: string, on: boolean) {
+  const dirty = readDirty();
+  // A fresh stamp on every change shows whether more was saved while an upload was running.
+  if (on) dirty[key] = `${Date.now()}-${++writes}`;
+  else delete dirty[key];
+  try {
+    setRaw(K_DIRTY, JSON.stringify(dirty));
+  } catch {
+    /* storage full: the change still uploads from the pending timer */
+  }
+}
+
+/** How many data sets still wait to be uploaded. */
+export function pendingUploads() {
+  return Object.keys(readDirty()).length;
+}
+
+const sameTime = (a: string, b: string) => new Date(a).getTime() === new Date(b).getTime();
+
+function readMarks(key: string, at: string | undefined): Marks | null {
+  try {
+    const saved = JSON.parse(localStorage.getItem(K_MARKS + key) || "null") as { at: string; marks: Marks } | null;
+    return saved && at && sameTime(saved.at, at) ? saved.marks : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Record that this device is in step with the cloud copy saved at `at`. */
+function remember(key: string, value: unknown, at: string) {
+  writeMeta(key, at);
+  const marks = marksOf(value);
+  try {
+    if (marks) setRaw(K_MARKS + key, JSON.stringify({ at, marks }));
+  } catch {
+    /* without marks a later merge keeps everything from both sides */
+  }
+}
+
+function readLocal(key: string): unknown {
+  const raw = getData(key);
+  if (raw === null) return undefined;
+  try {
+    return JSON.parse(raw) as unknown;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Upload this device's copy. `expected` is the cloud version it was built on: if another device
+ * has saved since, nothing is written and false is returned so the two can be combined first.
+ */
+async function upload(key: string, expected: string | undefined): Promise<boolean> {
+  const value = readLocal(key);
+  if (value === undefined) return true;
+  const stamp = readDirty()[key];
   const at = new Date().toISOString();
-  const { error } = await supabase
-    .from("sync_state")
-    .upsert({ key, value: value as never, device_id: deviceId(), updated_at: at }, { onConflict: "key" });
-  if (!error) writeMeta(key, at);
+  const row = { key, value: value as never, device_id: deviceId(), updated_at: at };
+  if (expected === undefined) {
+    const { error } = await supabase.from("sync_state").upsert(row, { onConflict: "key" });
+    if (error) throw error;
+  } else {
+    const { data, error } = await supabase.from("sync_state").update(row).eq("key", key).eq("updated_at", expected).select("key");
+    if (error) throw error;
+    if (!data.length) return false;
+  }
+  remember(key, value, at);
+  if (readDirty()[key] === stamp) setDirty(key, false);
+  return true;
+}
+
+/** Bring one data set into step with the cloud, in both directions. Returns whether it changed here. */
+async function reconcile(key: string): Promise<boolean> {
+  let changedHere = false;
+  for (let attempt = 0; attempt < 4; attempt++) {
+    const head = await supabase.from("sync_state").select("updated_at").eq("key", key).limit(1);
+    if (head.error) throw head.error;
+    const cloudAt = head.data[0]?.updated_at;
+
+    if (cloudAt === undefined) {
+      // First sign-in on the cloud: upload what this device already has.
+      await upload(key, undefined);
+      return changedHere;
+    }
+
+    const synced = readMeta(key)[key];
+    const cloudMoved = !synced || !sameTime(synced, cloudAt) || getData(key) === null;
+    if (cloudMoved || !readMarks(key, synced)) {
+      const { data, error } = await supabase.from("sync_state").select("value, updated_at").eq("key", key).limit(1);
+      if (error) throw error;
+      const row = data[0];
+      if (!row) continue;
+      const remote = row.value as unknown;
+      const local = readLocal(key); // read after the download: something may have been saved meanwhile
+      let next = remote;
+      // A device that has never synced takes the cloud's copy.
+      if (local !== undefined && synced) {
+        if (!cloudMoved) next = local; // nobody else saved, so any difference was made here
+        else if (readDirty()[key]) next = mergeData(readMarks(key, synced), local, remote);
+      }
+      if (local === undefined || !sameData(local, next)) {
+        setRaw(key, JSON.stringify(next));
+        changedHere = true;
+      }
+      remember(key, remote, row.updated_at);
+      setDirty(key, !sameData(next, remote));
+    }
+
+    if (!readDirty()[key]) return changedHere;
+    if (await upload(key, readMeta(key)[key])) return changedHere;
+    // Someone else saved in between: go round again and combine.
+  }
+  throw new Error("Sync kept colliding");
+}
+
+// One at a time per data set, so an upload and a download never cross.
+const queues = new Map<string, Promise<void>>();
+const retries = new Map<string, ReturnType<typeof setTimeout>>();
+
+function sync(key: string): Promise<void> {
+  const next = (queues.get(key) ?? Promise.resolve()).then(async () => {
+    try {
+      if (await reconcile(key)) notify();
+      online = true;
+    } catch {
+      // No connection or the cloud refused: the change stays marked and is tried again.
+      if (!retries.has(key)) {
+        retries.set(
+          key,
+          setTimeout(() => {
+            retries.delete(key);
+            void sync(key);
+          }, RETRY_MS)
+        );
+      }
+    }
+  });
+  queues.set(key, next);
+  return next;
 }
 
 const pending = new Map<string, ReturnType<typeof setTimeout>>();
-function schedulePush(key: string) {
+/** A change saved on this device: remember it at once, upload shortly. */
+function localChange(key: string) {
+  setDirty(key, true);
   const existing = pending.get(key);
   if (existing) clearTimeout(existing);
   pending.set(
     key,
     setTimeout(() => {
       pending.delete(key);
-      void push(key);
+      void sync(key);
     }, 400)
   );
 }
 
-function applyRemote(row: { key: string; value: unknown; device_id: string | null; updated_at: string }) {
-  if (!(SYNC_KEYS as readonly string[]).includes(row.key)) return false;
-  // Realtime leaves out the contents of rows over about 1 MB: fetch them instead.
-  if (row.value === undefined) {
-    void initialSync();
-    return false;
-  }
-  const meta = readMeta(row.key);
-  const upToDate = meta[row.key] && new Date(meta[row.key]).getTime() >= new Date(row.updated_at).getTime();
-  if (upToDate && getData(row.key) !== null) return false;
-  setRaw(row.key, JSON.stringify(row.value));
-  writeMeta(row.key, row.updated_at);
-  return true;
-}
+const isShared = (key: string) => (SYNC_KEYS as readonly string[]).includes(key);
 
 /** Start syncing. Safe to call once, from the browser only. */
 export function startSync() {
@@ -120,11 +250,11 @@ export function startSync() {
   originalSetItem = localStorage.setItem.bind(localStorage);
   localStorage.setItem = function patchedSetItem(key: string, value: string) {
     originalSetItem!.call(localStorage, key, value);
-    if ((SYNC_KEYS as readonly string[]).includes(key)) schedulePush(key);
+    if (isShared(key)) localChange(key);
   } as typeof localStorage.setItem;
   // The large data sets are not in localStorage, so they report their own changes.
   onDataWrite((key) => {
-    if ((SYNC_KEYS as readonly string[]).includes(key)) schedulePush(key);
+    if (isShared(key)) localChange(key);
   });
 
   void initialSync();
@@ -132,48 +262,32 @@ export function startSync() {
   const channel = supabase
     .channel("ov_sync_state")
     .on("postgres_changes", { event: "*", schema: "public", table: "sync_state" }, (payload) => {
-      const row = payload.new as {
-        key: string;
-        value: unknown;
-        device_id: string | null;
-        updated_at: string;
-      } | null;
-      if (!row?.key) return;
+      const row = payload.new as { key?: string; device_id?: string | null; updated_at?: string } | null;
+      if (!row?.key || !isShared(row.key)) return;
       if (row.device_id === deviceId()) return;
-      if (applyRemote(row)) notify();
+      const synced = readMeta(row.key)[row.key];
+      if (synced && row.updated_at && sameTime(synced, row.updated_at)) return;
+      void sync(row.key);
     })
     .subscribe((status) => {
       online = status === "SUBSCRIBED";
     });
 
   window.addEventListener("online", () => void initialSync());
+  // Phones pause the live connection in the background: catch up on return.
+  let lastCatchUp = Date.now();
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState !== "visible" || Date.now() - lastCatchUp < 15_000) return;
+    lastCatchUp = Date.now();
+    void initialSync();
+  });
 
   return () => {
     supabase.removeChannel(channel);
   };
 }
 
-/** Pull everything from the cloud, then upload anything only this device has. */
+/** Check every data set against the cloud. */
 export async function initialSync() {
-  const { data, error } = await supabase.from("sync_state").select("key, value, device_id, updated_at");
-  if (error) return;
-
-  let changed = false;
-  const remote = new Map(data.map((r) => [r.key, r]));
-
-  for (const key of SYNC_KEYS) {
-    const row = remote.get(key);
-    if (row) {
-      if (applyRemote(row)) changed = true;
-      const meta = readMeta(key);
-      // Local edits made while offline are newer -> upload them.
-      if (meta[key] && new Date(meta[key]).getTime() > new Date(row.updated_at).getTime()) await push(key);
-    } else if (getData(key) !== null) {
-      // First sign-in on the cloud: upload what this device already has.
-      await push(key);
-    }
-  }
-
-  online = true;
-  if (changed) notify();
+  await Promise.all(SYNC_KEYS.map(sync));
 }
