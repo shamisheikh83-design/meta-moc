@@ -66,7 +66,9 @@ export const guide: DocData = {
     ]),
     topic("Offline use and installing", [
       "Install the app from the browser menu with \"Add to Home screen\" or \"Install app\".",
+      "Open the app once with internet on each device. After that it can open without internet.",
       "Without internet you can keep recording. Changes upload when you are back online.",
+      "The dot beside your name shows your connection: green is online, red is without data.",
       "All dates and times are Pakistan time (PKT).",
     ]),
   ],

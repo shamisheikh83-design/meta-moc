@@ -23,6 +23,15 @@ async function unregisterAppWorkers() {
   );
 }
 
+/**
+ * The first visit loads before the worker is in charge, so it would not be saved. Keep a copy
+ * of the start page here, in the cache the worker reads when there is no internet.
+ */
+async function saveStartPage() {
+  const cache = await caches.open("html-navigations");
+  await cache.add("/");
+}
+
 export function registerServiceWorker() {
   if (typeof window === "undefined" || !("serviceWorker" in navigator)) return;
 
@@ -35,7 +44,11 @@ export function registerServiceWorker() {
     return;
   }
 
-  navigator.serviceWorker.register("/sw.js", { scope: "/" }).catch(() => {
-    /* offline support is optional */
-  });
+  navigator.serviceWorker
+    .register("/sw.js", { scope: "/" })
+    .then(() => navigator.serviceWorker.ready)
+    .then(saveStartPage)
+    .catch(() => {
+      /* offline support is optional */
+    });
 }

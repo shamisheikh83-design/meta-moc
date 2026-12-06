@@ -23,11 +23,16 @@ export default defineConfig({
       manifest: false,
       workbox: {
         globPatterns: ["**/*.{js,css,html,ico,png,svg,woff2}"],
-        navigateFallback: "/",
-        navigateFallbackDenylist: [/^\/~oauth/, /^\/api\//, /^\/_serverFn\//],
+        // The publish build lists files from dist/, but they are served without the "client/" folder.
+        // One wrong address stops the whole offline copy from installing.
+        modifyURLPrefix: { "client/": "" },
+        // The server makes the pages, so there is no saved HTML file to fall back to. Without this
+        // null the plugin falls back to "index.html". The start page is saved by src/lib/pwa.ts.
+        navigateFallback: null,
         runtimeCaching: [
           {
-            urlPattern: ({ request }) => request.mode === "navigate",
+            urlPattern: ({ request, url }) =>
+              request.mode === "navigate" && !/^\/(~oauth|api\/|_serverFn\/)/.test(url.pathname),
             handler: "NetworkFirst",
             options: { cacheName: "html-navigations", networkTimeoutSeconds: 5 },
           },

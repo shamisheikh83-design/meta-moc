@@ -119,7 +119,8 @@ export function manual(): DocData {
           list: [
             "Phones: a bar along the bottom holds the first four tabs you may open, and More holds the rest.",
             "Tablets and computers: a side panel on the left. The arrow at its top switches between names and icons only. On screens narrower than 1280 pixels it starts with icons only.",
-            "Top bar: app name, current tab, your name, and the sign-out icon.",
+            "Top bar: app name and current tab on the left. On the right: your connection dot, your name, the signed-in list (if you may see it) and sign out. Phones show your name above the two buttons.",
+            "The dot beside your name is green while internet data is working and red while it is not.",
             "Super Users (and Admins, unless a Super User turns it off) also see the number of users signed in. Tap it to see who.",
           ],
         },
@@ -347,6 +348,7 @@ export function manual(): DocData {
         {
           list: [
             "Everything is saved on the device first. With internet it is shared with the other devices within moments.",
+            "Open the app once with internet on each device. After that it can open without internet.",
             "Without internet, keep working. Changes upload when you are back online.",
             "If two devices change different records, both changes are kept.",
             "The app can keep up to about 50 MB of data on a device. Memory & System Monitor shows how much is used.",

@@ -33,6 +33,7 @@ import { BackupRestore } from "./BackupRestore";
 import { SuperUserPinDialog } from "./SuperUserPinDialog";
 import { LoginRecords } from "./LoginRecords";
 import { ShopFilterBar } from "./ShopFilterBar";
+import { ConnectionDot } from "./ConnectionDot";
 import { NO_SHOP_FILTERS, filterShops, shopFilterOptions, type ShopFilterKey } from "@/lib/retailer-filters";
 import { accessStore, can, scopedSalesmanIds, isScopedRole, matchSuperUserPin, canSeeOnlineUsers, wasLoggedOut, type AppUser } from "@/lib/optivisit-access";
 import { addDaysToDateKey, addMonthsToMonthKey, appDateKey, appDayStartMs, appHour, appMonthKey, appTimestampOnDate, formatAppDate, formatAppDateTime, formatAppTime, localDateFromKey } from "@/lib/app-time";
@@ -202,36 +203,33 @@ export function OptiVisitApp({ onLock, onLoggedOut }: { onLock: () => void; onLo
               <img src="/icons/icon-192.png" alt="" width={36} height={36} className="h-9 w-9 shrink-0 rounded-[10px] ring-1 ring-white/40" />
               <div className="min-w-0">
                 <div className="truncate text-sm md:text-base font-semibold leading-none">Meta Opti Connect</div>
-                <div className="mt-0.5 flex min-w-0 items-center gap-1 text-[0.625rem] opacity-80">
-                  <span className="shrink-0 capitalize">{tab === "retailers" ? "team" : tab === "logins" ? "login records" : tab}</span>
-                  {/* On phones there is no room beside the buttons, so the name sits under the app name. */}
-                  {currentUser?.name && (
-                    <span className="flex min-w-0 items-center gap-0.5 md:hidden">
-                      <span aria-hidden>·</span>
-                      <User className="h-2.5 w-2.5 shrink-0" />
-                      <span className="truncate font-semibold">{currentUser.name}</span>
-                    </span>
-                  )}
+                <div className="mt-0.5 truncate text-[0.625rem] capitalize opacity-80">
+                  {tab === "retailers" ? "team" : tab === "logins" ? "login records" : tab}
                 </div>
               </div>
             </div>
 
-            <div className="flex items-center gap-1 sm:gap-2">
+            {/* Dot, name, signed-in list, sign out. Phones: the name sits above the two buttons. */}
+            <div className="flex min-w-0 flex-col items-end gap-0.5 md:flex-row md:items-center md:gap-3">
               {currentUser?.name && (
-                <div className="hidden md:flex items-center gap-1.5 max-w-[12rem] text-xs font-medium text-current/90">
-                  <User className="w-3.5 h-3.5 shrink-0 opacity-80" />
+                <div className="flex max-w-[7.5rem] items-center gap-1.5 text-[0.6875rem] font-semibold leading-4 max-[359px]:max-w-[7rem] sm:max-w-[12rem] md:text-xs">
+                  <ConnectionDot />
                   <span className="truncate">{currentUser.name}</span>
                 </div>
               )}
-              {currentUser && canSeeOnlineUsers(currentUser) && <OnlineUsers currentUser={currentUser} />}
-              <Button
-                variant="ghost"
-                size="sm"
-                className="px-2 sm:px-3 text-current hover:bg-white/15"
-                onClick={() => { store.setSession(false); accessStore.setCurrentUserId(null); onLock(); }}
-              >
-                <LogOut className="w-4 h-4" />
-              </Button>
+              <div className="flex items-center gap-1 sm:gap-2">
+                {currentUser && canSeeOnlineUsers(currentUser) && <OnlineUsers currentUser={currentUser} />}
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  className="h-7 px-2 text-current hover:bg-white/15 md:h-8 md:px-3"
+                  aria-label="Sign out"
+                  title="Sign out"
+                  onClick={() => { store.setSession(false); accessStore.setCurrentUserId(null); onLock(); }}
+                >
+                  <LogOut className="w-4 h-4" />
+                </Button>
+              </div>
             </div>
           </div>
         </header>

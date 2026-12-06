@@ -50,7 +50,7 @@ export function OnlineUsers({ currentUser }: { currentUser: AppUser }) {
       <PopoverTrigger asChild>
         <button
           type="button"
-          className="flex h-8 shrink-0 items-center gap-1 rounded-full bg-white/15 px-1.5 sm:px-2 text-[0.6875rem] font-medium tabular-nums text-current hover:bg-white/25"
+          className="flex h-7 shrink-0 items-center gap-1 rounded-full md:h-8 bg-white/15 px-1.5 sm:px-2 text-[0.6875rem] font-medium tabular-nums text-current hover:bg-white/25"
           title="Who is signed in"
           aria-label={`${online.length} of ${users.length} users signed in. Show who.`}
         >
