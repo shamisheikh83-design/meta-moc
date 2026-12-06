@@ -143,7 +143,7 @@ export function manual(): DocData {
               ["Recovery visits", "Visits this month whose purpose is recovery."],
               ["Complaints", "Visits this month with a complaint purpose or outcome. Fewer is better."],
               ["Needs attention", "Shops not visited in more than 30 days, or never."],
-              ["Success rate", "Successful plus Satisfactory outcomes, out of visits made this month."],
+              ["Success rate", "Successful outcomes only, out of all visits in the selected salesmen and date range."],
               ["Satisfaction level", "Satisfactory outcomes only, out of the same visits."],
               ["Not Met / Visit Again", "Visits this month with the outcome Not Met."],
             ],

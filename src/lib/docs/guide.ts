@@ -23,7 +23,7 @@ export const guide: DocData = {
     ]),
     topic("Home: cards and reports", [
       "Cards show today, this week, this month and more. Tap a card to see what is behind it; Cities / Areas lists the names visited this month.",
-      "Success rate = Successful + Satisfactory outcomes, out of visits made this month. Satisfaction level = Satisfactory outcomes only.",
+      "Success rate = Successful outcomes, out of all visits in the selected salesmen and date range. Satisfaction level = Satisfactory outcomes, out of the same visits. The two are counted separately.",
       "Adjust View chooses cards, their order, salesmen, the report period and chart style.",
       "The coloured box above Reports always shows which period and salesmen are counted.",
       "Visit Status, Outcome and City wise Analysis count that period. Recent visits lists the latest ones.",

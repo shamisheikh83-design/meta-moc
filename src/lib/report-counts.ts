@@ -62,19 +62,20 @@ export function visitKind(v: Visit): VisitKind {
 const percent = (part: number, whole: number) => (whole ? Math.round((part / whole) * 100) : 0);
 
 /**
- * Success rate = Successful + Satisfactory outcomes, out of the visits actually made.
- * Satisfaction level = Satisfactory outcomes only, out of the same visits.
+ * Every outcome is measured against ALL visits counted (the same total the Outcome section shows),
+ * and Successful and Satisfactory are two separate outcomes:
+ * Success rate = Successful outcomes / total visits. Satisfaction level = Satisfactory outcomes / total visits.
  */
 export function successSummary(visits: Visit[]) {
-  const made = visits.filter(isVisitMade);
-  const successful = made.filter((v) => v.outcome === "Successful" || v.outcome === "Satisfactory");
-  const satisfactory = made.filter((v) => v.outcome === "Satisfactory");
+  const total = visits.length;
+  const successful = visits.filter((v) => v.outcome === "Successful");
+  const satisfactory = visits.filter((v) => v.outcome === "Satisfactory");
   return {
-    made: made.length,
+    total,
     successful,
     satisfactory,
-    successRate: percent(successful.length, made.length),
-    satisfactionLevel: percent(satisfactory.length, made.length),
+    successRate: percent(successful.length, total),
+    satisfactionLevel: percent(satisfactory.length, total),
   };
 }
 
@@ -124,6 +125,7 @@ export function buildCityReport(retailers: Retailer[], visits: Visit[], inScope:
     else totals.multiple++;
   });
 
+  const visitsByCity = new Map<string, Visit[]>();
   let visitsWithoutCity = 0;
   let visitsShopMissing = 0;
   let missingShopTotal = 0;
@@ -131,13 +133,19 @@ export function buildCityReport(retailers: Retailer[], visits: Visit[], inScope:
     const shop = byId.get(v.retailerId);
     if (!shop) missingShopTotal++;
     const city = normalizeCity(shop?.city || "") || normalizeCity(v.city || "");
-    if (city) row(city).visits++;
-    else if (shop) visitsWithoutCity++;
+    if (city) {
+      row(city).visits++;
+      const list = visitsByCity.get(city);
+      if (list) list.push(v);
+      else visitsByCity.set(city, [v]);
+    } else if (shop) visitsWithoutCity++;
     else visitsShopMissing++;
   });
 
   return {
     cities,
+    /** The visits counted under each city, for drilling into a city. */
+    visitsByCity,
     shops,
     shopsWithoutCity,
     duplicateShops,

@@ -38,7 +38,7 @@ import { NO_SHOP_FILTERS, filterShops, shopFilterOptions, type ShopFilterKey } f
 import { accessStore, can, scopedSalesmanIds, isScopedRole, matchSuperUserPin, canSeeOnlineUsers, wasLoggedOut, type AppUser } from "@/lib/optivisit-access";
 import { addDaysToDateKey, addMonthsToMonthKey, appDateKey, appDayStartMs, appHour, appMonthKey, appTimestampOnDate, formatAppDate, formatAppDateTime, formatAppTime, localDateFromKey } from "@/lib/app-time";
 import { countVisitsByRetailer, filterVisitsForReport, isVisitInDateRange, lastVisitByRetailer, PLANNER_END_YEAR, PLANNER_START_YEAR, summarizeCoverage, visitCountBucket, visitRangeForPreset, VISIT_COUNT_BUCKETS, type VisitCountBucket, type VisitRangePreset } from "@/lib/visit-counts";
-import { PERMANENT_CITIES, buildCityReport, emptyCityTotals, isComplaintVisit, isRecoveryVisit, isVisitMade, normalizeCity, successSummary, visitKind } from "@/lib/report-counts";
+import { buildCityReport, emptyCityTotals, isComplaintVisit, isRecoveryVisit, isVisitMade, normalizeCity, successSummary, visitKind, type VisitKind } from "@/lib/report-counts";
 
 
 type Tab = "dashboard" | "visits" | "planner" | "retailers" | "products" | "logins" | "settings";
@@ -357,9 +357,6 @@ function Dashboard({
   const visitsMonth = visits.filter((v) => appMonthKey(v.date) === thisMonth);
   const visitsLastMonth = visits.filter((v) => appMonthKey(v.date) === lastMonth);
 
-  const success = successSummary(visitsMonth);
-  const successLastMonth = successSummary(visitsLastMonth);
-
   // Only shops still in the Retailers list, so this can never exceed the Retailers total.
   const retailerIds = new Set(retailers.map((r) => r.id));
   const activeRetailersThisMonth = new Set(visitsMonth.map((v) => v.retailerId).filter((id) => retailerIds.has(id))).size;
@@ -487,6 +484,13 @@ function Dashboard({
     });
   const periodText = `${periodDate(range.from)} – ${periodDate(range.to)}`;
 
+  // Success rate and Satisfaction level follow the picked date range and salesmen, like the Outcome section.
+  const success = successSummary(periodVisits);
+  const periodDays = Math.round((appDayStartMs(range.to) - appDayStartMs(range.from)) / 86400000) + 1;
+  const prevTo = addDaysToDateKey(range.from, -1);
+  const prevFrom = addDaysToDateKey(prevTo, -(periodDays - 1));
+  const successPrev = successSummary(filterVisitsForReport(visits, prevFrom, prevTo, activeSalesmen));
+
   const dashboardCards: { id: string; label: string; el: React.ReactNode }[] = [
     { id: "visits-today", label: "Visits today", el: (
               <StatCard
@@ -583,10 +587,10 @@ function Dashboard({
               label="Success rate"
               value={`${success.successRate}%`}
               icon={<Target />}
-              trend={trendOf(success.successRate, successLastMonth.successRate, { suffix: "pt" })}
-              trendCaption="vs last month"
-              caption={`${success.successful.length} of ${success.made} this month`}
-              onClick={drillInto({ title: "Successful / satisfactory visits this month", kind: "visits", visits: success.successful })}
+              trend={trendOf(success.successRate, successPrev.successRate, { suffix: "pt" })}
+              trendCaption="vs previous period"
+              caption={`${success.successful.length} of ${success.total} visits · ${periodText}`}
+              onClick={drillInto({ title: `Successful visits ${periodText}`, kind: "visits", visits: success.successful })}
             />
     ) },
     { id: "satisfactory", label: "Satisfaction level", el: (
@@ -594,10 +598,10 @@ function Dashboard({
               label="Satisfaction level"
               value={`${success.satisfactionLevel}%`}
               icon={<ThumbsUp />}
-              trend={trendOf(success.satisfactionLevel, successLastMonth.satisfactionLevel, { suffix: "pt" })}
-              trendCaption="vs last month"
-              caption={`${success.satisfactory.length} of ${success.made} satisfactory`}
-              onClick={drillInto({ title: "Satisfactory visits this month", kind: "visits", visits: success.satisfactory })}
+              trend={trendOf(success.satisfactionLevel, successPrev.satisfactionLevel, { suffix: "pt" })}
+              trendCaption="vs previous period"
+              caption={`${success.satisfactory.length} of ${success.total} visits · ${periodText}`}
+              onClick={drillInto({ title: `Satisfactory visits ${periodText}`, kind: "visits", visits: success.satisfactory })}
             />
     ) },
     { id: "not-met-visit-again", label: "Not Met / Visit Again", el: (
@@ -1741,10 +1745,6 @@ function toISODate(d: Date) {
   return `${y}-${m}-${day}`;
 }
 
-/** City wise Analysis always lists these; every other city is picked from the drop-down. */
-const ALWAYS_SHOWN_CITIES = ["Karachi", "Lahore"];
-const REPORT_CITIES_KEY = "ov_report_cities";
-
 /** City and area of a visit: what was recorded on the visit, otherwise the shop's own. */
 function visitCity(v?: Visit, r?: Retailer) {
   return normalizeCity(v?.city || "") || normalizeCity(r?.city || "");
@@ -2214,6 +2214,117 @@ function AdjustViewPanel({
   );
 }
 
+const KIND_LABELS: Record<VisitKind, string> = {
+  regular: "Regular Visits",
+  recovery: "Recovery Visits",
+  complaint: "Complaint Visits",
+  others: "Others Reasons",
+  notVisited: "Not Visited",
+  noUpdate: "No Update",
+};
+
+/** A blank or unrecognised outcome counts as "Other", never silently left out. */
+const outcomeKey = (v: Visit): Outcome => ((OUTCOMES as readonly string[]).includes(v.outcome) ? v.outcome : "Other");
+
+type SummaryPart = { label: string; hint?: string; value: number; dot: string };
+
+/** One compact group of the City wise summary: title and total, a stacked share bar, then a part per line. */
+function SummaryGroup({ title, total, parts }: { title: string; total: number; parts: SummaryPart[] }) {
+  const pct = (n: number) => (total ? Math.round((n / total) * 100) : 0);
+  return (
+    <section aria-label={`${title} summary`} className="min-w-0 rounded-lg border bg-card px-2.5 py-2">
+      <div className="flex items-baseline justify-between gap-2">
+        <h4 className="text-[0.6875rem] font-bold uppercase tracking-wider text-muted-foreground">{title}</h4>
+        <span className="text-lg font-bold leading-none tabular-nums">{total}</span>
+      </div>
+      <div className="mt-1.5 flex h-2 overflow-hidden rounded-full bg-muted" role="img" aria-label={parts.map((p) => `${p.label} ${p.value}`).join(", ")}>
+        {parts.map((p) => (p.value > 0 ? <div key={p.label} className={p.dot} style={{ width: `${pct(p.value)}%` }} /> : null))}
+      </div>
+      <ul className="mt-1.5 divide-y divide-border/60">
+        {parts.map((p) => (
+          <li key={p.label} className="flex items-center gap-2 py-1">
+            <span aria-hidden className={`h-2 w-2 shrink-0 rounded-full ${p.dot}`} />
+            <span className="min-w-0 flex-1 text-xs leading-tight">
+              <span className="font-medium">{p.label}</span>
+              {p.hint && <span className="block text-[0.625rem] text-muted-foreground">{p.hint}</span>}
+            </span>
+            <b className="text-xs tabular-nums">{p.value}</b>
+            <span className="w-9 text-right text-[0.6875rem] tabular-nums text-muted-foreground">{pct(p.value)}%</span>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+/** Collapsible summary at the bottom of City wise Analysis: the Visits and Retailers totals split into their parts. */
+function CitySummary({
+  cityCount,
+  visits,
+  retailers,
+  duplicateShops,
+  missingShopTotal,
+}: {
+  cityCount: number;
+  visits: { total: number; assigned: number; noCity: number; unassigned: number };
+  retailers: { total: number; assigned: number; noCity: number; idle: number };
+  duplicateShops: number;
+  missingShopTotal: number;
+}) {
+  const [open, setOpen] = useState(true);
+  return (
+    <div className="mt-3 overflow-hidden rounded-xl border bg-muted/30">
+      <button
+        type="button"
+        onClick={() => setOpen((o) => !o)}
+        aria-expanded={open}
+        className="flex w-full items-center justify-between gap-2 px-3 py-1.5 text-left transition-colors hover:bg-muted/60"
+      >
+        <span className="text-xs font-bold text-primary">Summary</span>
+        <ChevronsUpDown className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+      </button>
+      {open && (
+        <div className="space-y-2 border-t p-2">
+          <div className="grid gap-2 sm:grid-cols-2">
+            <SummaryGroup
+              title="Visits"
+              total={visits.total}
+              parts={[
+                { label: "Assigned Cities", hint: `${cityCount} ${cityCount === 1 ? "city" : "cities"} marked on visits`, value: visits.assigned, dot: "bg-sky-600" },
+                { label: "No City Marked", value: visits.noCity, dot: "bg-amber-500" },
+                { label: "Unassigned Shops", hint: "shop no longer in the list", value: visits.unassigned, dot: "bg-rose-500" },
+              ]}
+            />
+            <SummaryGroup
+              title="Retailers"
+              total={retailers.total}
+              parts={[
+                {
+                  label: "Assigned Cities",
+                  hint: retailers.idle > 0 ? `incl. ${retailers.idle} in cities with no visits in this period` : undefined,
+                  value: retailers.assigned,
+                  dot: "bg-emerald-600",
+                },
+                { label: "No City Marked", value: retailers.noCity, dot: "bg-amber-500" },
+              ]}
+            />
+          </div>
+          {(duplicateShops > 0 || missingShopTotal > 0) && (
+            <div className="space-y-0.5 rounded-md bg-amber-50 px-2.5 py-1.5 text-[0.6875rem] dark:bg-amber-950/30">
+              {duplicateShops > 0 && <p className="text-muted-foreground">Retailers include {duplicateShops} marked duplicate.</p>}
+              {missingShopTotal > 0 && (
+                <p className="font-medium text-amber-800 dark:text-amber-300">
+                  {missingShopTotal} visit{missingShopTotal === 1 ? " belongs" : "s belong"} to Unassigned Shops (deleted from Retailers).
+                </p>
+              )}
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
 /* ---------------- Reports (embedded in Dashboard) ---------------- */
 function ReportsPanels({
   visits,
@@ -2243,30 +2354,6 @@ function ReportsPanels({
   onIncludeToday: () => void;
   onAllSalesmen: () => void;
 }) {
-  // Cities added from the drop-down, remembered on this device.
-  const [selectedCities, setCities] = useState<string[]>(() => {
-    try {
-      const saved = JSON.parse(localStorage.getItem(REPORT_CITIES_KEY) || "[]") as unknown;
-      // Cities saved under an older spelling (e.g. all capitals) are matched to today's.
-      return Array.isArray(saved)
-        ? Array.from(new Set(saved.map((c) => (typeof c === "string" ? normalizeCity(c) : ""))))
-            .filter((c) => c && !ALWAYS_SHOWN_CITIES.includes(c))
-        : [];
-    } catch {
-      return [];
-    }
-  });
-  const setSelectedCities = (update: (prev: string[]) => string[]) =>
-    setCities((prev) => {
-      const next = update(prev);
-      try {
-        localStorage.setItem(REPORT_CITIES_KEY, JSON.stringify(next));
-      } catch {
-        /* the choice just won't be remembered */
-      }
-      return next;
-    });
-
   const sortedSalesmen = useMemo(
     () => [...salesmen].sort((a, b) => a.name.localeCompare(b.name)),
     [salesmen]
@@ -2322,50 +2409,56 @@ function ReportsPanels({
     });
   }, [filtered, retailers, salesmen, selectedSalesmen]);
 
-  const linkedCities = useMemo(() => {
-    const set = new Map<string, string>();
-    [...retailers.map((r) => r.city), ...salesmen.map((s) => s.city)].forEach((c) => {
-      const key = normalizeCity(c || "");
-      if (key && !set.has(key)) set.set(key, key);
-    });
-    return Array.from(set.values()).sort((a, b) => a.localeCompare(b));
-  }, [retailers, salesmen]);
-
-  const selectableCities = useMemo(
+  // Only cities actually marked on the visits in this date range and salesmen selection are shown,
+  // so every user sees their own cities and nothing is fixed in advance.
+  const cityRows: CityRow[] = useMemo(
     () =>
-      Array.from(new Set([...PERMANENT_CITIES, ...linkedCities]))
-        .filter((c) => !ALWAYS_SHOWN_CITIES.includes(c) && !selectedCities.includes(c))
-        .sort((a, b) => a.localeCompare(b)),
-    [linkedCities, selectedCities]
+      Array.from(cityReport.cities)
+        .filter(([, t]) => t.visits > 0)
+        .map(([city, t]) => ({ city, ...t })),
+    [cityReport]
   );
 
-  const cityRows = useMemo(
-    () =>
-      [...ALWAYS_SHOWN_CITIES, ...selectedCities].map((c) => ({
-        city: c,
-        permanent: ALWAYS_SHOWN_CITIES.includes(c),
-        ...(cityReport.cities.get(c) ?? emptyCityTotals()),
-      })),
-    [cityReport, selectedCities]
-  );
-
-  // Where the rest of the shops and visits are, so the figures always add up to the totals.
+  // Where every shop and visit sits, so the figures always add up to the totals.
   const shownTotals = cityRows.reduce((sum, r) => ({ shops: sum.shops + r.retailers, visits: sum.visits + r.visits }), { shops: 0, visits: 0 });
-  const otherCities = Array.from(cityReport.cities)
-    .filter(([city]) => !cityRows.some((r) => r.city === city))
-    .sort((a, b) => b[1].visits - a[1].visits || b[1].retailers - a[1].retailers);
-  const otherTotals = otherCities.reduce((sum, [, t]) => ({ shops: sum.shops + t.retailers, visits: sum.visits + t.visits }), { shops: 0, visits: 0 });
-  const otherCitiesVisited = otherCities.filter(([, t]) => t.visits > 0);
-  const addCity = (city: string) => setSelectedCities((prev) => (prev.includes(city) ? prev : [...prev, city]));
+  const idleCityShops = Array.from(cityReport.cities.values()).reduce((n, t) => n + (t.visits === 0 ? t.retailers : 0), 0);
+  const assignedShops = shownTotals.shops + idleCityShops;
+
+  const retailerById = useMemo(() => new Map(retailers.map((r) => [r.id, r])), [retailers]);
+  const [detail, setDetail] = useState<null | { title: string; note?: string; visits: Visit[] }>(null);
+  const detailBreakdown = useMemo(() => {
+    const kinds = new Map<string, number>();
+    const outcomes = new Map<string, number>();
+    (detail?.visits ?? []).forEach((v) => {
+      kinds.set(KIND_LABELS[visitKind(v)], (kinds.get(KIND_LABELS[visitKind(v)]) || 0) + 1);
+      const o = outcomeKey(v);
+      outcomes.set(o, (outcomes.get(o) || 0) + 1);
+    });
+    return { kinds: Array.from(kinds), outcomes: Array.from(outcomes) };
+  }, [detail]);
+  const openStatus = (label: string) => {
+    const kind = (Object.keys(KIND_LABELS) as VisitKind[]).find((k) => KIND_LABELS[k] === label);
+    setDetail({ title: `Visit Status · ${label}`, visits: filtered.filter((v) => visitKind(v) === kind) });
+  };
+  const openOutcome = (label: string) => setDetail({ title: `Outcome · ${label}`, visits: filtered.filter((v) => outcomeKey(v) === label) });
+  const openCity = (city: string) => {
+    const t = cityReport.cities.get(city) ?? emptyCityTotals();
+    setDetail({
+      title: `City · ${city}`,
+      note: `${t.retailers} retailer${t.retailers === 1 ? "" : "s"} · ${t.single} single · ${t.multiple} multiple · ${t.notVisited} not visited`,
+      visits: cityReport.visitsByCity.get(city) ?? [],
+    });
+  };
 
   // Each visit sits in exactly one part, so the parts add up to the number on the heading.
+  // Every part is listed, even at 0 (shown grey), so nothing seems to be missing.
   const visitSegments = [
-    { key: "Regular Visits", count: activityCounts.regular, bg: "bg-indigo-500" },
-    { key: "Recovery Visits", count: activityCounts.recovery, bg: "bg-amber-500" },
-    { key: "Complaint Visits", count: activityCounts.complaint, bg: "bg-rose-500" },
-    { key: "Others Reasons", count: activityCounts.others, bg: "bg-slate-500" },
-    ...(activityCounts.notVisited ? [{ key: "Not Visited", count: activityCounts.notVisited, bg: "bg-pink-400" }] : []),
-    ...(activityCounts.noUpdate ? [{ key: "No Update", count: activityCounts.noUpdate, bg: "bg-slate-400" }] : []),
+    { key: KIND_LABELS.regular, count: activityCounts.regular, bg: "bg-indigo-500" },
+    { key: KIND_LABELS.recovery, count: activityCounts.recovery, bg: "bg-amber-500" },
+    { key: KIND_LABELS.complaint, count: activityCounts.complaint, bg: "bg-rose-500" },
+    { key: KIND_LABELS.others, count: activityCounts.others, bg: "bg-slate-500" },
+    { key: KIND_LABELS.notVisited, count: activityCounts.notVisited, bg: "bg-pink-400" },
+    { key: KIND_LABELS.noUpdate, count: activityCounts.noUpdate, bg: "bg-slate-400" },
   ];
 
   const periodDate = (key: string) => formatAppDate(new Date(appDayStartMs(key)), { day: "numeric", month: "short", year: "numeric" });
@@ -2421,13 +2514,14 @@ function ReportsPanels({
         <SegmentViews
           segments={visitSegments}
           view={views.status}
+          onSelect={openStatus}
           footer={
             <div className="flex flex-wrap gap-x-3 gap-y-0.5 pt-1.5 border-t text-[0.625rem] text-muted-foreground">
               <span><b className="text-foreground tabular-nums">{activityCounts.cities}</b> Cities</span>
               <span><b className="text-foreground tabular-nums">{activityCounts.areas}</b> Areas</span>
               <span><b className="text-foreground tabular-nums">{activityCounts.shops}</b> Shops</span>
               {activityCounts.missingShop > 0 && (
-                <span>· <b className="text-foreground tabular-nums">{activityCounts.missingShop}</b> visit{activityCounts.missingShop === 1 ? "" : "s"} to shops no longer in the list</span>
+                <span>· <b className="text-foreground tabular-nums">{activityCounts.missingShop}</b> visit{activityCounts.missingShop === 1 ? "" : "s"} to Unassigned Shops</span>
               )}
             </div>
           }
@@ -2440,10 +2534,11 @@ function ReportsPanels({
         <SegmentViews
           segments={OUTCOMES.map((o) => ({ key: o, count: outcomeCounts[o], ...OUTCOME_SEG[o] }))}
           view={views.outcome}
+          onSelect={openOutcome}
           footer={
             <div className="flex flex-wrap gap-x-4 gap-y-0.5 border-t pt-1.5 text-xs">
-              <span>Success rate <b className="tabular-nums text-emerald-700 dark:text-emerald-300">{success.successRate}%</b> <span className="text-[0.625rem] text-muted-foreground">({success.successful.length} Successful + Satisfactory of {success.made})</span></span>
-              <span>Satisfaction level <b className="tabular-nums text-teal-700 dark:text-teal-300">{success.satisfactionLevel}%</b> <span className="text-[0.625rem] text-muted-foreground">({success.satisfactory.length} of {success.made})</span></span>
+              <span>Success rate <b className="tabular-nums text-emerald-700 dark:text-emerald-300">{success.successRate}%</b> <span className="text-[0.625rem] text-muted-foreground">({success.successful.length} Successful of {success.total} visits)</span></span>
+              <span>Satisfaction level <b className="tabular-nums text-teal-700 dark:text-teal-300">{success.satisfactionLevel}%</b> <span className="text-[0.625rem] text-muted-foreground">({success.satisfactory.length} Satisfactory of {success.total} visits)</span></span>
             </div>
           }
         />
@@ -2458,70 +2553,73 @@ function ReportsPanels({
           <span className="inline-flex items-center gap-1"><span className="h-2 w-2 rounded-full bg-red-300" />Not Visited</span>
           <span className="text-muted-foreground">· Numbers: Retailers / Single / Multiple / Not Visited · Visits</span>
         </div>
-        <CityViews
-          rows={cityRows}
-          view={views.city}
-          onRemove={(city) => setSelectedCities((prev) => prev.filter((c) => c !== city))}
+        <CityViews rows={cityRows} view={views.city} onSelect={openCity} />
+
+        <CitySummary
+          cityCount={cityRows.length}
+          visits={{ total: cityReport.visits, assigned: shownTotals.visits, noCity: cityReport.visitsWithoutCity, unassigned: cityReport.visitsShopMissing }}
+          retailers={{ total: cityReport.shops, assigned: assignedShops, noCity: cityReport.shopsWithoutCity, idle: idleCityShops }}
+          duplicateShops={cityReport.duplicateShops}
+          missingShopTotal={cityReport.missingShopTotal}
         />
-        <div className="mt-2">
-          <Field label="Add city">
-            <Select
-              value=""
-              onValueChange={addCity}
-            >
-              <SelectTrigger>
-                <SelectValue placeholder={selectableCities.length ? "Select a city" : "All cities are shown"} />
-              </SelectTrigger>
-              <SelectContent>
-                {selectableCities.map((c) => (
-                  <SelectItem key={c} value={c}>{c}</SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </Field>
-        </div>
-
-        {otherCitiesVisited.length > 0 && (
-          <div className="mt-2">
-            <p className="text-[0.625rem] font-medium text-muted-foreground">Other cities with visits in this period (tap to add)</p>
-            <div className="mt-1 flex max-h-24 flex-wrap gap-1 overflow-y-auto">
-              {otherCitiesVisited.map(([city, t]) => (
-                <button
-                  key={city}
-                  type="button"
-                  onClick={() => addCity(city)}
-                  className="inline-flex items-center gap-1 rounded-full border bg-background px-2 py-1 text-[0.6875rem] hover:bg-muted"
-                >
-                  <Plus className="h-3 w-3" />
-                  {city} <b className="tabular-nums">{t.visits}</b>
-                </button>
-              ))}
-            </div>
-          </div>
-        )}
-
-        <dl className="mt-2 space-y-1 border-t pt-2 text-[0.6875rem]">
-          <div>
-            <dt className="inline font-semibold">Visits {cityReport.visits}</dt>
-            <dd className="inline text-muted-foreground">
-              {" "}= cities above {shownTotals.visits} + other cities {otherTotals.visits} + no city {cityReport.visitsWithoutCity} + shop no longer in list {cityReport.visitsShopMissing}
-            </dd>
-          </div>
-          <div>
-            <dt className="inline font-semibold">Retailers {cityReport.shops}</dt>
-            <dd className="inline text-muted-foreground">
-              {" "}= cities above {shownTotals.shops} + other cities {otherTotals.shops} + no city entered {cityReport.shopsWithoutCity}
-              {cityReport.duplicateShops > 0 && ` · includes ${cityReport.duplicateShops} marked duplicate`}
-            </dd>
-          </div>
-          {cityReport.missingShopTotal > 0 && (
-            <div className="text-amber-700 dark:text-amber-300">
-              {cityReport.missingShopTotal} visit{cityReport.missingShopTotal === 1 ? " belongs" : "s belong"} to a shop that has been deleted from Retailers.
-            </div>
-          )}
-        </dl>
       </CollapsibleSection>
       )}
+
+      <Dialog open={!!detail} onOpenChange={(o) => !o && setDetail(null)}>
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle>{detail?.title}</DialogTitle>
+          </DialogHeader>
+          {detail && (
+            <div className="space-y-2">
+              <p className="text-xs text-muted-foreground">
+                <b className="tabular-nums text-foreground">{detail.visits.length}</b> visit{detail.visits.length === 1 ? "" : "s"} · {periodDate(from)} – {periodDate(to)} · {selectionSummary}
+              </p>
+              {detail.note && <p className="text-xs">{detail.note}</p>}
+              {detail.visits.length > 0 && (
+                <div className="space-y-1 text-[0.6875rem]">
+                  <div className="flex flex-wrap items-center gap-1">
+                    <span className="font-semibold">Visit types</span>
+                    {detailBreakdown.kinds.map(([k, n]) => <Badge key={k} variant="secondary" className="text-[0.625rem]">{k} {n}</Badge>)}
+                  </div>
+                  <div className="flex flex-wrap items-center gap-1">
+                    <span className="font-semibold">Outcomes</span>
+                    {detailBreakdown.outcomes.map(([k, n]) => <Badge key={k} variant="outline" className="text-[0.625rem]">{k} {n}</Badge>)}
+                  </div>
+                </div>
+              )}
+              <div className="max-h-[50vh] overflow-y-auto">
+                {detail.visits.length === 0 ? (
+                  <EmptyHint text="No visits behind this count yet." />
+                ) : (
+                  <ul className="divide-y">
+                    {[...detail.visits].sort((a, b) => b.date.localeCompare(a.date)).map((v) => {
+                      const r = retailerById.get(v.retailerId);
+                      return (
+                        <li key={v.id} className="py-2.5">
+                          <div className="flex items-start justify-between gap-2">
+                            <div className="min-w-0">
+                              <div className="truncate text-sm font-medium">{r?.name ?? "Unassigned Shop"}</div>
+                              <PlaceText city={visitCity(v, r)} area={visitArea(v, r)} />
+                              <div className="text-[0.6875rem] text-muted-foreground">
+                                {formatAppDateTime(v.date)} · {v.salesman || "—"}
+                              </div>
+                              <div className="mt-0.5 text-[0.6875rem]">
+                                {KIND_LABELS[visitKind(v)]}{v.purpose ? ` · ${v.purpose}` : ""}
+                              </div>
+                            </div>
+                            <OutcomeBadge outcome={v.outcome} />
+                          </div>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                )}
+              </div>
+            </div>
+          )}
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }
@@ -2587,18 +2685,24 @@ function ViewChip({ label, on, onClick }: { label: string; on: boolean; onClick:
   );
 }
 
+/** Grey used for a part that has no visits yet; it takes its own colour as soon as the count goes above 0. */
+const ZERO_TILE = "bg-slate-300 dark:bg-slate-600";
+
 /**
- * Tiles (sized by share) and ranked bars for the same segments. Each can be switched off; when both
- * are on they split the width 50:50 (stacked on phones). Hovering either highlights the segment in both.
+ * Tiles and ranked bars for the same segments. Each can be switched off; when both are on they split the
+ * width 50:50 (stacked on phones). The tiles stretch to fill their whole half, every part is always shown
+ * (grey while it is 0), and tapping a tile or bar opens the visits behind its count.
  */
 function SegmentViews({
   segments,
   view,
   footer,
+  onSelect,
 }: {
   segments: ChartSegment[];
   view: ChartView;
   footer?: React.ReactNode;
+  onSelect?: (key: string) => void;
 }) {
   const [active, setActive] = useState<string | null>(null);
   const total = segments.reduce((n, s) => n + s.count, 0);
@@ -2608,43 +2712,52 @@ function SegmentViews({
   const dim = (key: string) => (active !== null && active !== key ? "opacity-40" : "");
 
   const tiles = (
-    <div className="flex flex-wrap content-start gap-1">
-      {total === 0 && <p className="text-xs text-muted-foreground py-2">No visits in this range.</p>}
-      {segments.filter((s) => s.count > 0).map((s) => (
-        <div
-          key={s.key}
-          {...hover(s.key)}
-          onClick={() => setActive((k) => (k === s.key ? null : s.key))}
-          title={`${s.key}: ${s.count} (${pct(s.count)}%)`}
-          style={{ flex: `${s.count} 1 76px` }}
-          className={`relative isolate flex min-h-[46px] cursor-pointer flex-col justify-between overflow-hidden rounded-lg px-2 py-1.5 transition ${
-            view.opacity >= 75 ? "text-white" : "text-foreground"
-          } ${dim(s.key)} ${active === s.key ? "ring-2 ring-foreground/40" : ""}`}
-        >
-          <span aria-hidden className={`absolute inset-0 -z-10 ${s.bg}`} style={{ opacity: view.opacity / 100 }} />
-          <span className="text-[0.625rem] leading-tight">{s.key}</span>
-          <span className="text-sm font-semibold leading-none tabular-nums">
-            {s.count} <span className="text-[0.625rem] font-normal opacity-90">{pct(s.count)}%</span>
-          </span>
-        </div>
-      ))}
+    <div className="flex h-full flex-col gap-1">
+      {total === 0 && <p className="text-xs text-muted-foreground">No visits in this range.</p>}
+      <div className="grid flex-1 auto-rows-fr grid-cols-2 gap-1.5" style={{ minHeight: `${Math.ceil(segments.length / 2) * 64}px` }}>
+        {segments.map((s, i) => {
+          const zero = s.count === 0;
+          // A part with no visits keeps its place but stays empty until it has a count.
+          if (zero) return <div key={s.key} aria-hidden className={i === segments.length - 1 && segments.length % 2 === 1 ? "col-span-2" : ""} />;
+          return (
+            <button
+              key={s.key}
+              type="button"
+              {...hover(s.key)}
+              onClick={() => onSelect?.(s.key)}
+              title={`${s.key}: ${s.count} (${pct(s.count)}%) - tap to see the visits`}
+              className={`relative isolate flex min-h-[56px] flex-col justify-between overflow-hidden rounded-lg px-2.5 py-2 text-left transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+                zero || view.opacity < 75 ? "text-foreground" : "text-white"
+              } ${dim(s.key)} ${active === s.key ? "ring-2 ring-foreground/40" : ""} ${i === segments.length - 1 && segments.length % 2 === 1 ? "col-span-2" : ""}`}
+            >
+              <span aria-hidden className={`absolute inset-0 -z-10 ${zero ? ZERO_TILE : s.bg}`} style={{ opacity: zero ? 1 : view.opacity / 100 }} />
+              <span className={`text-[0.6875rem] leading-tight ${zero ? "opacity-70" : ""}`}>{s.key}</span>
+              <span className={`text-lg font-semibold leading-none tabular-nums ${zero ? "opacity-70" : ""}`}>
+                {s.count} <span className="text-[0.6875rem] font-normal opacity-90">{pct(s.count)}%</span>
+              </span>
+            </button>
+          );
+        })}
+      </div>
     </div>
   );
 
   const bars = (
     <ul className="space-y-1.5">
       {[...segments].sort((x, y) => y.count - x.count).map((s) => (
-        <li key={s.key} {...hover(s.key)} className={`rounded px-1 transition ${dim(s.key)} ${active === s.key ? "bg-muted" : ""}`}>
-          <div className="flex items-baseline justify-between gap-2 text-[0.6875rem] leading-4">
-            <span className="min-w-0 truncate">{s.key}</span>
-            <span className="shrink-0">
-              <b className="font-semibold tabular-nums">{s.count}</b>{" "}
-              <span className="text-muted-foreground tabular-nums">{pct(s.count)}%</span>
-            </span>
-          </div>
-          <div className="h-1.5 rounded-full bg-muted overflow-hidden">
-            <div className={`h-full rounded-full ${s.bg}`} style={{ width: `${(s.count / max) * 100}%`, opacity: view.opacity / 100 }} />
-          </div>
+        <li key={s.key} {...hover(s.key)} className={`rounded transition ${dim(s.key)} ${active === s.key ? "bg-muted" : ""}`}>
+          <button type="button" onClick={() => onSelect?.(s.key)} className="block w-full rounded px-1 text-left" title="Tap to see the visits">
+            <div className="flex items-baseline justify-between gap-2 text-[0.6875rem] leading-4">
+              <span className="min-w-0 truncate">{s.key}</span>
+              <span className="shrink-0">
+                <b className="font-semibold tabular-nums">{s.count}</b>{" "}
+                <span className="text-muted-foreground tabular-nums">{pct(s.count)}%</span>
+              </span>
+            </div>
+            <div className="h-1.5 rounded-full bg-muted overflow-hidden">
+              <div className={`h-full rounded-full ${s.bg}`} style={{ width: `${(s.count / max) * 100}%`, opacity: view.opacity / 100 }} />
+            </div>
+          </button>
         </li>
       ))}
     </ul>
@@ -2661,15 +2774,16 @@ function SegmentViews({
   );
 }
 
-type CityRow = { city: string; permanent: boolean; retailers: number; single: number; multiple: number; notVisited: number; visits: number };
+type CityRow = { city: string; retailers: number; single: number; multiple: number; notVisited: number; visits: number };
 
 /**
- * City wise tiles (sized by retailer count) and ranked bars (longest = most retailers), each split into
+ * City wise tiles (filling their half) and ranked bars (longest = most retailers), each split into
  * single / multiple / not-visited retailers. Same 50:50 layout, toggles and opacity as the other report cards.
+ * Tapping a city opens the visits behind its count.
  */
-function CityViews({ rows, view, onRemove }: { rows: CityRow[]; view: ChartView; onRemove: (city: string) => void }) {
+function CityViews({ rows, view, onSelect }: { rows: CityRow[]; view: ChartView; onSelect: (city: string) => void }) {
   const [active, setActive] = useState<string | null>(null);
-  const ranked = [...rows].sort((a, b) => b.retailers - a.retailers);
+  const ranked = [...rows].sort((a, b) => b.visits - a.visits || b.retailers - a.retailers || a.city.localeCompare(b.city));
   const max = Math.max(1, ...rows.map((r) => r.retailers));
   const hover = (key: string) => ({ onPointerEnter: () => setActive(key), onPointerLeave: () => setActive(null) });
   const dim = (key: string) => (active !== null && active !== key ? "opacity-40" : "");
@@ -2683,42 +2797,32 @@ function CityViews({ rows, view, onRemove }: { rows: CityRow[]; view: ChartView;
       <div className="h-full bg-red-300" style={{ width: share(r.notVisited, r) }} />
     </>
   );
-  const removeBtn = (r: CityRow) =>
-    !r.permanent && (
-      <button
-        type="button"
-        onClick={() => onRemove(r.city)}
-        className="shrink-0 opacity-70 hover:opacity-100"
-        aria-label={`Remove ${r.city}`}
-      >
-        <X className="w-3 h-3" />
-      </button>
-    );
+
+  if (rows.length === 0) {
+    return <p className="py-2 text-xs text-muted-foreground">No city is marked on any visit in this date range and salesmen selection.</p>;
+  }
 
   const tiles = (
-    <div className="flex flex-wrap content-start gap-1">
-      {ranked.map((r) => (
-        <div
+    <div className="grid h-full auto-rows-fr grid-cols-2 gap-1.5" style={{ minHeight: `${Math.ceil(ranked.length / 2) * 84}px` }}>
+      {ranked.map((r, i) => (
+        <button
           key={r.city}
+          type="button"
           {...hover(r.city)}
-          onClick={() => setActive((k) => (k === r.city ? null : r.city))}
-          title={detail(r)}
-          style={{ flex: `${Math.max(r.retailers, 0.5)} 1 76px` }}
-          className={`relative isolate flex min-h-[58px] cursor-pointer flex-col justify-between overflow-hidden rounded-lg px-2 py-1.5 transition ${
+          onClick={() => onSelect(r.city)}
+          title={`${detail(r)} - tap to see the visits`}
+          className={`relative isolate flex min-h-[72px] flex-col justify-between overflow-hidden rounded-lg px-2.5 py-2 text-left transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
             view.opacity >= 75 ? "text-white" : "text-foreground"
-          } ${dim(r.city)} ${active === r.city ? "ring-2 ring-foreground/40" : ""}`}
+          } ${dim(r.city)} ${active === r.city ? "ring-2 ring-foreground/40" : ""} ${i === ranked.length - 1 && ranked.length % 2 === 1 ? "col-span-2" : ""}`}
         >
-          <span aria-hidden className={`absolute inset-0 -z-10 ${r.retailers ? "bg-sky-600" : "bg-slate-400"}`} style={{ opacity: view.opacity / 100 }} />
-          <div className="flex items-start justify-between gap-1">
-            <span className="text-[0.625rem] leading-tight">{r.city}</span>
-            {removeBtn(r)}
-          </div>
-          <span className="text-sm font-semibold leading-none tabular-nums">
-            {r.retailers} <span className="text-[0.625rem] font-normal opacity-90">retailer{r.retailers === 1 ? "" : "s"}</span>
+          <span aria-hidden className="absolute inset-0 -z-10 bg-sky-600" style={{ opacity: view.opacity / 100 }} />
+          <span className="text-[0.6875rem] font-medium leading-tight">{r.city}</span>
+          <span className="text-lg font-semibold leading-none tabular-nums">
+            {r.retailers} <span className="text-[0.6875rem] font-normal opacity-90">retailer{r.retailers === 1 ? "" : "s"}</span>
           </span>
-          <span className="text-[0.625rem] leading-tight">{r.visits} visit{r.visits === 1 ? "" : "s"}</span>
+          <span className="text-[0.6875rem] leading-tight">{r.visits} visit{r.visits === 1 ? "" : "s"}</span>
           <div className="mt-1 flex h-1.5 overflow-hidden rounded-full bg-foreground/10">{split(r)}</div>
-        </div>
+        </button>
       ))}
     </div>
   );
@@ -2726,25 +2830,24 @@ function CityViews({ rows, view, onRemove }: { rows: CityRow[]; view: ChartView;
   const bars = (
     <ul className="space-y-1.5">
       {ranked.map((r) => (
-        <li key={r.city} {...hover(r.city)} title={detail(r)} className={`rounded px-1 transition ${dim(r.city)} ${active === r.city ? "bg-muted" : ""}`}>
-          <div className="flex items-baseline justify-between gap-2 text-[0.6875rem] leading-4">
-            <span className="flex min-w-0 items-center gap-1">
+        <li key={r.city} {...hover(r.city)} title={detail(r)} className={`rounded transition ${dim(r.city)} ${active === r.city ? "bg-muted" : ""}`}>
+          <button type="button" onClick={() => onSelect(r.city)} className="block w-full rounded px-1 text-left">
+            <div className="flex items-baseline justify-between gap-2 text-[0.6875rem] leading-4">
               <span className="truncate">{r.city}</span>
-              {removeBtn(r)}
-            </span>
-            <span className="flex shrink-0 items-center gap-1 text-[0.625rem] tabular-nums">
-              <b className="text-blue-600 dark:text-blue-400">{r.retailers}</b>
-              <span className="text-yellow-600 dark:text-yellow-400">{r.single}</span>/
-              <span className="text-green-600 dark:text-green-400">{r.multiple}</span>/
-              <span className="text-red-600 dark:text-red-400">{r.notVisited}</span>
-              <span className="ml-1 font-semibold text-foreground">· {r.visits} visit{r.visits === 1 ? "" : "s"}</span>
-            </span>
-          </div>
-          <div className="h-2.5 rounded-full bg-muted overflow-hidden">
-            <div className="flex h-full overflow-hidden rounded-full" style={{ width: `${(r.retailers / max) * 100}%`, opacity: view.opacity / 100 }}>
-              {split(r)}
+              <span className="flex shrink-0 items-center gap-1 text-[0.625rem] tabular-nums">
+                <b className="text-blue-600 dark:text-blue-400">{r.retailers}</b>
+                <span className="text-yellow-600 dark:text-yellow-400">{r.single}</span>/
+                <span className="text-green-600 dark:text-green-400">{r.multiple}</span>/
+                <span className="text-red-600 dark:text-red-400">{r.notVisited}</span>
+                <span className="ml-1 font-semibold text-foreground">· {r.visits} visit{r.visits === 1 ? "" : "s"}</span>
+              </span>
             </div>
-          </div>
+            <div className="h-2.5 rounded-full bg-muted overflow-hidden">
+              <div className="flex h-full overflow-hidden rounded-full" style={{ width: `${(r.retailers / max) * 100}%`, opacity: view.opacity / 100 }}>
+                {split(r)}
+              </div>
+            </div>
+          </button>
         </li>
       ))}
     </ul>
@@ -4854,9 +4957,9 @@ function Salesmen({
     const own = visits.filter((v) => v.salesman === s.name);
     const monthVisits = own.filter((v) => appMonthKey(v.date) === thisMonth);
     const summary = successSummary(monthVisits);
-    const successRate = summary.made ? summary.successRate : null;
+    const successRate = summary.total ? summary.successRate : null;
     const assigned = retailers.filter((r) => r.salesmanId === s.id).length;
-    const satisfaction = summary.made ? summary.satisfactionLevel : null;
+    const satisfaction = summary.total ? summary.satisfactionLevel : null;
     return { monthCount: monthVisits.length, successRate, satisfaction, assigned };
   };
 
@@ -5395,6 +5498,25 @@ function DisplayPanel() {
   );
 }
 
+/** A Settings card whose heading collapses and expands its content. */
+function SettingsSection({ title, icon, danger = false, children }: { title: string; icon: React.ReactNode; danger?: boolean; children: React.ReactNode }) {
+  const [open, setOpen] = useState(true);
+  return (
+    <section className={`bg-card border rounded-2xl p-4 ${danger ? "border-destructive/20" : ""}`}>
+      <button
+        type="button"
+        onClick={() => setOpen((o) => !o)}
+        aria-expanded={open}
+        className="flex w-full items-center justify-between gap-2 text-left"
+      >
+        <h3 className={`text-sm font-semibold flex items-center gap-1.5 ${danger ? "text-destructive" : ""}`}>{icon} {title}</h3>
+        <ChevronsUpDown className="w-4 h-4 shrink-0 text-muted-foreground" />
+      </button>
+      {open && <div className="mt-3 space-y-3">{children}</div>}
+    </section>
+  );
+}
+
 function SettingsPanel({
   onLock,
   currentUser,
@@ -5478,8 +5600,7 @@ function SettingsPanel({
       <ThemePanel canTheme={allow("setting.theme")} />
 
       {allow("setting.recentVisits") && (
-        <section className="bg-card border rounded-2xl p-4 space-y-3">
-          <h3 className="text-sm font-semibold flex items-center gap-1.5"><Clock className="w-4 h-4 text-muted-foreground" /> Recent visits window</h3>
+        <SettingsSection title="Recent Visits Window" icon={<Clock className="w-4 h-4 text-muted-foreground" />}>
           <p className="text-xs text-muted-foreground">
             Controls the Dashboard's Recent Visits list for every user: shows visits from the last N days, capped at a
             maximum quantity — whichever limit is hit first.
@@ -5493,11 +5614,10 @@ function SettingsPanel({
             </Field>
           </div>
           <Button size="sm" onClick={saveRecentVisitsConfig}>Save</Button>
-        </section>
+        </SettingsSection>
       )}
 
-      <section className="bg-card border rounded-2xl p-4 space-y-3">
-        <h3 className="text-sm font-semibold flex items-center gap-1.5"><Lock className="w-4 h-4 text-muted-foreground" /> Security</h3>
+      <SettingsSection title="Security" icon={<Lock className="w-4 h-4 text-muted-foreground" />}>
         {allow("setting.pin") && (
           <>
             <Field label="Change PIN">
@@ -5512,11 +5632,10 @@ function SettingsPanel({
         {!allow("setting.pin") && (
           <Button size="sm" variant="outline" onClick={() => { store.setSession(false); accessStore.setCurrentUserId(null); onLock(); }}>Lock app</Button>
         )}
-      </section>
+      </SettingsSection>
 
       {allow("setting.erase") && (
-      <section className="bg-card border border-destructive/20 rounded-2xl p-4 space-y-3">
-        <h3 className="text-sm font-semibold text-destructive flex items-center gap-1.5"><AlertTriangle className="w-4 h-4" /> Danger zone</h3>
+      <SettingsSection title="Danger zone" icon={<AlertTriangle className="w-4 h-4" />} danger>
         <p className="text-xs text-muted-foreground">This clears everything stored on this device. Requires your PIN to confirm.</p>
         <Dialog open={wipeOpen} onOpenChange={(o) => { setWipeOpen(o); if (!o) setWipePin(""); }}>
           <DialogTrigger asChild>
@@ -5547,7 +5666,7 @@ function SettingsPanel({
             </DialogFooter>
           </DialogContent>
         </Dialog>
-      </section>
+      </SettingsSection>
       )}
 
       {/* Restoring replaces data and accounts, so Super Users only. */}
