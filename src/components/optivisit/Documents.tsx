@@ -1,202 +1,296 @@
-// Settings › Documents: the troubleshooting chart and the User Guide.
-// Keep the wording in step with the screens: button and tab names are written as they appear.
+// Settings › Documents: troubleshooting chart, User Guide, User Manual and Change Log,
+// each with a PDF to download. Only Super Users see them unless a document is allowed.
+// The words themselves are in src/lib/docs.
 
-import { useState, type ReactNode } from "react";
-import { BookOpen, ChevronDown, FileText, Wrench } from "lucide-react";
+import { useState, type CSSProperties, type ReactNode } from "react";
+import { BookOpen, BookText, ChevronDown, Download, FileText, History, Wrench, type LucideIcon } from "lucide-react";
+import { toast } from "sonner";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { appDateKey, formatAppDateTime } from "@/lib/app-time";
+import { CHANGE_TYPES, RELEASES, changelogDoc, countByType, filterReleases, longDate, type ChangeType } from "@/lib/docs/changelog";
+import { guide } from "@/lib/docs/guide";
+import { manual } from "@/lib/docs/manual";
+import { buildPdf } from "@/lib/docs/pdf";
+import { troubleshooting } from "@/lib/docs/troubleshooting";
+import type { Block, DocData, DocId } from "@/lib/docs/types";
 
-type Fix = { problem: string; check: string; fix: string };
-
-const TROUBLESHOOTING: { area: string; rows: Fix[] }[] = [
-  {
-    area: "Counts and reports",
-    rows: [
-      { problem: "New visits are missing from Reports", check: "The coloured box above Reports: its period and salesmen.", fix: "Tap \"Include up to today\" or \"Show all salesmen\", or tap Change." },
-      { problem: "A summary card and Reports show different numbers", check: "Most cards count this month. Reports count the chosen period.", fix: "Compare with the \"Selected period\" card." },
-      { problem: "Visits tab shows few or no visits", check: "The coloured period line and the salesmen button.", fix: "Choose This month, All time or Custom, and tick the salesmen." },
-      { problem: "A city is not in City wise Analysis", check: "Only Karachi, Lahore and cities you added have their own bar.", fix: "Tap the city under \"Other cities with visits\", or use Add city." },
-      { problem: "One city appears under two spellings", check: "Capitals are matched for you; different spellings are not.", fix: "Team › Retailers: edit the shop and correct its City." },
-      { problem: "A visit shows \"Unknown shop\"", check: "That shop was deleted from Retailers.", fix: "The old visit cannot be linked again. Record new visits against the shop that is in the list." },
-      { problem: "Many shops counted with no city", check: "The City box of those shops is empty.", fix: "Team › Retailers: edit the shop and enter its City." },
-    ],
-  },
-  {
-    area: "Saving and sync",
-    rows: [
-      { problem: "Another phone does not show my visit", check: "Both devices need internet. Super Users: Settings › Memory & System Monitor › Live sync.", fix: "Keep the app open with internet for a minute. Waiting changes upload by themselves. Do not erase data or uninstall first." },
-      { problem: "No internet in the field", check: "The app keeps working and saves on the device.", fix: "Open the app again when internet returns so it can upload." },
-      { problem: "\"Could not save on this device\"", check: "Phone storage is full, or the browser is in private mode.", fix: "Free some space, use a normal window, then reopen the app." },
-      { problem: "A new feature is not showing", check: "The app may still be running the previous version.", fix: "Close the app fully and open it again (twice if needed)." },
-    ],
-  },
-  {
-    area: "Sign-in and access",
-    rows: [
-      { problem: "Forgot PIN", check: "Sign-in screen.", fix: "Tap \"Forgot your PIN?\". With several users, a Super User sets a new PIN." },
-      { problem: "The app returned to the sign-in screen", check: "You signed out, tapped Lock app, or your account was removed.", fix: "Sign in again, or ask a Super User." },
-      { problem: "A tab or button is missing", check: "Your access level does not include it.", fix: "Ask a Super User to check Settings › User Management." },
-    ],
-  },
-  {
-    area: "Retailers and files",
-    rows: [
-      { problem: "Import says no rows found", check: "The file (.csv or .xlsx) has a column called Name.", fix: "Use these columns: Name, Owner, City, Area, Phone, Address, Category, Salesman, Notes." },
-      { problem: "Duplicate shops after an import", check: "Team › Retailers shows a yellow duplicates notice.", fix: "Tap Review, then Keep both, Replace existing with new, or Delete new copy." },
-    ],
-  },
+const PARTS: { id: DocId; title: string; icon: LucideIcon; file: string; doc: () => DocData }[] = [
+  { id: "troubleshooting", title: "Troubleshooting chart", icon: Wrench, file: "Troubleshooting", doc: () => troubleshooting },
+  { id: "guide", title: "User Guide", icon: BookOpen, file: "User-Guide", doc: () => guide },
+  { id: "manual", title: "User Manual", icon: BookText, file: "User-Manual", doc: manual },
+  { id: "changelog", title: "Change Log", icon: History, file: "Change-Log", doc: () => changelogDoc() },
 ];
 
-type Topic = { title: string; steps: ReactNode[] };
+/** Make the PDF here on the device and hand it to the browser to save. */
+function downloadPdf(docs: DocData[], name: string) {
+  try {
+    const now = new Date();
+    const madeOn = formatAppDateTime(now, { day: "numeric", month: "long", year: "numeric", hour: "numeric", minute: "2-digit" });
+    const url = URL.createObjectURL(new Blob([buildPdf(docs, madeOn)], { type: "application/pdf" }));
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `MetaOptiConnect-${name}-${appDateKey(now)}.pdf`;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 10_000);
+    toast.success("PDF saved to your downloads", { description: link.download });
+  } catch {
+    toast.error("Could not make the PDF");
+  }
+}
 
-const GUIDE: Topic[] = [
-  {
-    title: "Signing in and moving around",
-    steps: [
-      "Enter your User ID or email and your 4-digit PIN. Tick \"Keep me logged in\" on your own phone only.",
-      "The menu names are Home, Visits, Planner, Team, Products and Settings: at the bottom on phones, at the top on bigger screens. You see the tabs your access allows.",
-      "The phone's Back button closes the open window, then goes to the earlier tab. To sign out, tap the sign-out icon at the top.",
-    ],
-  },
-  {
-    title: "Record a visit",
-    steps: [
-      "Tap \"New Visit\" on Home, \"New visit\" on Visits, or the record button beside a shop.",
-      "Choose the date, shop and salesman. Check City and Area, then choose Purpose and Outcome.",
-      "Add notes if useful and tap Save visit. A shop must already be in Team › Retailers.",
-    ],
-  },
-  {
-    title: "Home: cards and reports",
-    steps: [
-      "Cards show today, this week, this month and more. Tap a card to see the visits behind it.",
-      "Success rate = Successful + Satisfactory outcomes, out of visits made this month. Satisfaction level = Satisfactory outcomes only.",
-      "Adjust View chooses cards, their order, salesmen, the report period and chart style.",
-      "The coloured box above Reports always shows which period and salesmen are counted.",
-      "Visit Status, Outcome and City wise Analysis count that period. Recent visits lists the latest ones.",
-    ],
-  },
-  {
-    title: "Visits tab",
-    steps: [
-      "Choose Today, This week, This month, All time or Custom. Your choice stays until you change it.",
-      "The salesmen button limits whose shops and visits are shown.",
-      "Shops lists each shop with its visit count. History lists every visit; search, sort, group or export it.",
-    ],
-  },
-  {
-    title: "Planner",
-    steps: [
-      "Choose a salesman, then a day in the calendar.",
-      "Tap Add shops to plan that day, then Done.",
-      "Mark each shop visited, or Mark missed. \"Next 5 planned meetings\" shows what is coming.",
-    ],
-  },
-  {
-    title: "Team: Retailers and Salesmen",
-    steps: [
-      "Retailers: Add one shop, or Import many from Excel or CSV. Search or filter by salesman.",
-      "Change a shop's salesman in its row. Use the pencil to edit and the bin to delete.",
-      "Deleting a shop that has visits leaves them as \"Unknown shop\". The app warns you first.",
-      "Super Users can use Select to move or delete several shops at once; deleting needs the PIN twice.",
-      "Salesmen shows each one's shops, visits this month, success rate and satisfaction level.",
-    ],
-  },
-  {
-    title: "Products",
-    steps: [
-      "Add a product with its lens type, material, coating, price and stock.",
-      "Search by name, brand, SKU, material or coating, or filter by lens type.",
-    ],
-  },
-  {
-    title: "Settings",
-    steps: [
-      "User Management: users, access levels and who may see what.",
-      "View & Text Size: your own layout and letter size on this device.",
-      "Memory & System Monitor (Super Users): storage, cloud and live sync status.",
-      "Appearance, Recent visits window and Security: colours, the Recent visits list, your PIN and Lock app.",
-      "Danger zone: Erase all data clears this device. Be sure everything has uploaded first.",
-    ],
-  },
-  {
-    title: "Offline use and installing",
-    steps: [
-      "Install the app from the browser menu with \"Add to Home screen\" or \"Install app\".",
-      "Without internet you can keep recording. Changes upload when you are back online.",
-      "All dates and times are Pakistan time (PKT).",
-    ],
-  },
-];
-
-function Fold({ title, hint, icon, children, className = "" }: { title: string; hint?: string; icon?: ReactNode; children: ReactNode; className?: string }) {
+function Fold({
+  title,
+  hint,
+  icon,
+  action,
+  children,
+  className = "",
+}: {
+  title: string;
+  hint?: string;
+  icon?: ReactNode;
+  /** A button beside the heading, usable while closed. */
+  action?: ReactNode;
+  children: ReactNode;
+  className?: string;
+}) {
   const [open, setOpen] = useState(false);
   return (
     <div className={className}>
-      <button type="button" onClick={() => setOpen((o) => !o)} aria-expanded={open} className="flex min-h-9 w-full items-center gap-2 text-left">
-        {icon}
-        <span className="min-w-0">
-          <span className="block text-sm font-semibold">{title}</span>
-          {hint && <span className="block text-[0.6875rem] text-muted-foreground">{hint}</span>}
-        </span>
-        <ChevronDown className={`ml-auto h-4 w-4 shrink-0 transition-transform ${open ? "rotate-180" : ""}`} />
-      </button>
+      <div className="flex items-center gap-2">
+        <button type="button" onClick={() => setOpen((o) => !o)} aria-expanded={open} className="flex min-h-9 min-w-0 flex-1 items-center gap-2 text-left">
+          {icon}
+          <span className="min-w-0">
+            <span className="block text-sm font-semibold">{title}</span>
+            {hint && <span className="block text-[0.6875rem] text-muted-foreground">{hint}</span>}
+          </span>
+          <ChevronDown className={`ml-auto h-4 w-4 shrink-0 transition-transform ${open ? "rotate-180" : ""}`} />
+        </button>
+        {action}
+      </div>
       {open && <div className="mt-2">{children}</div>}
     </div>
   );
 }
 
-const ROW = "grid grid-cols-1 gap-x-3 gap-y-0.5 px-3 py-2 text-xs md:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)_minmax(0,1.5fr)]";
-
-function TroubleshootingChart() {
-  return (
-    <div className="overflow-hidden rounded-xl border">
-      <div className={`${ROW} hidden border-b bg-muted/40 font-medium text-muted-foreground md:grid`}>
-        <span>Problem</span>
-        <span>Check</span>
-        <span>What to do</span>
-      </div>
-      {TROUBLESHOOTING.map((group) => (
-        <section key={group.area} className="border-b last:border-b-0">
-          <h4 className="bg-primary/10 px-3 py-1.5 text-xs font-bold text-primary">{group.area}</h4>
-          <ul className="divide-y">
-            {group.rows.map((row) => (
-              <li key={row.problem} className={ROW}>
-                <span className="font-semibold">{row.problem}</span>
-                <span className="text-muted-foreground"><b className="md:hidden">Check: </b>{row.check}</span>
-                <span><b className="md:hidden">Do: </b>{row.fix}</span>
-              </li>
+function Table({ head, rows, widths }: Extract<Block, { table: unknown }>["table"]) {
+  // Many columns: a table that scrolls sideways. Two or three: stacked on phones, columns when there is room.
+  if (head.length > 3)
+    return (
+      <div className="overflow-x-auto rounded-xl border">
+        <table className="w-full min-w-[30rem] text-[0.6875rem]">
+          <thead>
+            <tr className="border-b bg-muted/40 text-muted-foreground">
+              {head.map((h, i) => (
+                <th key={h} className={`px-2 py-1.5 font-medium ${i ? "text-center" : "text-left"}`}>{h}</th>
+              ))}
+            </tr>
+          </thead>
+          <tbody className="divide-y">
+            {rows.map((row) => (
+              <tr key={row[0]}>
+                {row.map((cell, i) => (
+                  <td key={i} className={`px-2 py-1 ${i ? "text-center" : ""}`}>{cell}</td>
+                ))}
+              </tr>
             ))}
-          </ul>
-        </section>
-      ))}
+          </tbody>
+        </table>
+      </div>
+    );
+
+  const columns = (widths ?? head.map(() => 1)).map((w) => `minmax(0,${w}fr)`).join(" ");
+  const row = "grid grid-cols-1 gap-x-3 gap-y-0.5 px-3 py-2 text-xs md:[grid-template-columns:var(--cols)]";
+  return (
+    <div className="overflow-hidden rounded-xl border" style={{ "--cols": columns } as CSSProperties}>
+      <div className={`${row} hidden border-b bg-muted/40 font-medium text-muted-foreground md:grid`}>
+        {head.map((h) => <span key={h}>{h}</span>)}
+      </div>
+      <ul className="divide-y">
+        {rows.map((cells) => (
+          <li key={cells[0]} className={row}>
+            {cells.map((cell, i) => (
+              <span key={i} className={i === 0 ? "font-semibold" : i === 1 && head.length === 3 ? "text-muted-foreground" : ""}>
+                {i > 0 && head.length === 3 && <b className="md:hidden">{head[i]}: </b>}
+                {cell}
+              </span>
+            ))}
+          </li>
+        ))}
+      </ul>
     </div>
   );
 }
 
-function UserGuide() {
+function Blocks({ blocks }: { blocks: Block[] }) {
+  return (
+    <div className="space-y-2 text-xs leading-relaxed">
+      {blocks.map((block, i) => {
+        if ("p" in block) return <p key={i}>{block.p}</p>;
+        if ("list" in block)
+          return (
+            <ul key={i} className="list-disc space-y-1 pl-5">
+              {block.list.map((item) => <li key={item}>{item}</li>)}
+            </ul>
+          );
+        if ("steps" in block)
+          return (
+            <ol key={i} className="list-decimal space-y-1 pl-5">
+              {block.steps.map((item) => <li key={item}>{item}</li>)}
+            </ol>
+          );
+        if ("note" in block)
+          return (
+            <p key={i} className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-amber-900 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-200">
+              {block.note}
+            </p>
+          );
+        return <Table key={i} {...block.table} />;
+      })}
+    </div>
+  );
+}
+
+/** One closed heading per part of the document. */
+function Sections({ doc }: { doc: DocData }) {
   return (
     <div className="divide-y rounded-xl border">
-      {GUIDE.map((topic, i) => (
-        <Fold key={topic.title} title={`${i + 1}. ${topic.title}`} className="px-3 py-1">
-          <ul className="list-disc space-y-1 pb-2 pl-5 text-xs leading-relaxed">
-            {topic.steps.map((step, n) => <li key={n}>{step}</li>)}
-          </ul>
+      {doc.sections.map((section) => (
+        <Fold key={section.title} title={section.title} className="px-3 py-1">
+          <div className="pb-2">
+            <Blocks blocks={section.blocks} />
+          </div>
         </Fold>
       ))}
     </div>
   );
 }
 
-export function Documents() {
+const TONE: Record<ChangeType, string> = {
+  New: "bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300",
+  Improved: "bg-sky-100 text-sky-800 dark:bg-sky-950 dark:text-sky-300",
+  Fixed: "bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300",
+};
+
+/** How many dates are shown before "Show older". */
+const PAGE_SIZE = 5;
+
+function ChangeLog() {
+  const [type, setType] = useState<ChangeType | "All">("All");
+  const [query, setQuery] = useState("");
+  const [limit, setLimit] = useState(PAGE_SIZE);
+  const counts = countByType(RELEASES);
+  const total = CHANGE_TYPES.reduce((sum, t) => sum + counts[t], 0);
+  const found = filterReleases(RELEASES, type, query);
+  const filtering = type !== "All" || !!query.trim();
+  const latest = RELEASES[0];
+
+  return (
+    <div className="space-y-3">
+      <p className="text-xs text-muted-foreground">
+        Latest update: <b className="text-foreground">{longDate(latest.date)}</b>. {total} changes on {RELEASES.length} dates since{" "}
+        {longDate(RELEASES[RELEASES.length - 1].date)}.
+      </p>
+      <div role="group" aria-label="Kind of change" className="flex flex-wrap gap-1.5">
+        {(["All", ...CHANGE_TYPES] as const).map((t) => (
+          <button
+            key={t}
+            type="button"
+            aria-pressed={type === t}
+            onClick={() => {
+              setType(t);
+              setLimit(PAGE_SIZE);
+            }}
+            className={`min-h-9 rounded-full border px-3 text-xs font-medium ${type === t ? "border-primary bg-primary text-primary-foreground" : "bg-background hover:bg-muted"}`}
+          >
+            {t} <span className="opacity-70">{t === "All" ? total : counts[t]}</span>
+          </button>
+        ))}
+      </div>
+      <Input
+        aria-label="Search the change log"
+        placeholder="Search the change log..."
+        value={query}
+        onChange={(e) => {
+          setQuery(e.target.value);
+          setLimit(PAGE_SIZE);
+        }}
+      />
+      {found.length === 0 && <p className="py-2 text-center text-xs text-muted-foreground">No changes match.</p>}
+      <ol className="space-y-2">
+        {found.slice(0, limit).map((release) => (
+          <li key={release.date} className="rounded-xl border p-3">
+            <div className="flex flex-wrap items-center gap-x-2">
+              <h4 className="text-xs font-bold">{longDate(release.date)}</h4>
+              {!filtering && release.date === latest.date && (
+                <span className="rounded-full bg-primary px-2 py-0.5 text-[0.625rem] font-semibold text-primary-foreground">Latest</span>
+              )}
+            </div>
+            <p className="mb-2 text-[0.6875rem] text-muted-foreground">{release.title}</p>
+            <ul className="space-y-1.5">
+              {release.changes.map((change) => (
+                <li key={`${change.area}-${change.text}`} className="flex items-start gap-2 text-xs">
+                  <span className={`w-16 shrink-0 rounded-full py-0.5 text-center text-[0.625rem] font-semibold ${TONE[change.type]}`}>{change.type}</span>
+                  <span className="min-w-0">
+                    <b>{change.area}:</b> {change.text}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </li>
+        ))}
+      </ol>
+      {found.length > limit && (
+        <Button variant="outline" size="sm" className="w-full text-xs" onClick={() => setLimit((l) => l + PAGE_SIZE * 2)}>
+          Show older ({found.length - limit} more dates)
+        </Button>
+      )}
+    </div>
+  );
+}
+
+export function Documents({ allowed }: { allowed: (permission: string) => boolean }) {
+  const parts = PARTS.filter((part) => allowed(`docs.${part.id}`));
+  if (parts.length === 0) return null;
+
   return (
     <section className="rounded-2xl border bg-card p-4">
-      <Fold title="Documents" hint="Troubleshooting chart and User Guide" icon={<FileText className="h-4 w-4 shrink-0 text-muted-foreground" />}>
+      <Fold title="Documents" hint={parts.map((p) => p.title).join(", ")} icon={<FileText className="h-4 w-4 shrink-0 text-muted-foreground" />}>
         <div className="space-y-2">
-          <Fold title="Troubleshooting chart" icon={<Wrench className="h-4 w-4 shrink-0 text-muted-foreground" />} className="rounded-xl border px-3 py-1.5">
-            <TroubleshootingChart />
-          </Fold>
-          <Fold title="User Guide" icon={<BookOpen className="h-4 w-4 shrink-0 text-muted-foreground" />} className="rounded-xl border px-3 py-1.5">
-            <UserGuide />
-          </Fold>
+          {parts.length > 1 && (
+            <Button
+              variant="outline"
+              size="sm"
+              className="w-full text-xs"
+              onClick={() => downloadPdf(parts.map((p) => p.doc()), "Documents")}
+            >
+              <Download className="mr-1 h-3.5 w-3.5" /> Download all as one PDF
+            </Button>
+          )}
+          {parts.map((part) => (
+            <Fold
+              key={part.id}
+              title={part.title}
+              icon={<part.icon className="h-4 w-4 shrink-0 text-muted-foreground" />}
+              className="rounded-xl border px-3 py-1.5"
+              action={
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  className="h-9 shrink-0 px-2 text-xs text-primary underline underline-offset-2"
+                  aria-label={`Download PDF: ${part.title}`}
+                  onClick={() => downloadPdf([part.doc()], part.file)}
+                >
+                  <Download className="mr-1 h-3.5 w-3.5" /> PDF
+                </Button>
+              }
+            >
+              {part.id === "changelog" ? <ChangeLog /> : <Sections doc={part.doc()} />}
+            </Fold>
+          ))}
         </div>
       </Fold>
     </section>

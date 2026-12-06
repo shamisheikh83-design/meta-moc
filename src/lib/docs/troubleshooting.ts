@@ -1,0 +1,64 @@
+// Troubleshooting chart: problem, what to check, what to do.
+
+import type { DocData, DocSection } from "./types";
+
+const area = (title: string, rows: [problem: string, check: string, fix: string][]): DocSection => ({
+  title,
+  blocks: [{ table: { head: ["Problem", "Check", "What to do"], rows, widths: [1, 1.2, 1.5] } }],
+});
+
+export const troubleshooting: DocData = {
+  id: "troubleshooting",
+  title: "Troubleshooting chart",
+  about: "Find the problem, check one thing, then do what is shown.",
+  sections: [
+    area("Sign-in and PIN", [
+      ["Forgot PIN", "Sign-in screen.", "Tap \"Forgot your PIN?\". With user accounts, a Super User sets a new PIN. Without accounts, your mail app sends a reset code to the recovery email."],
+      ["\"That User ID or PIN is not correct\"", "The User ID or email, and the 4 digits.", "Try again, or tap \"Forgot your PIN?\"."],
+      ["The app returned to the sign-in screen", "You signed out, tapped Lock app, a Super User logged you out, your account was removed, or the sign-in time ran out.", "Sign in again. Tick \"Keep me logged in\" on your own phone to stay signed in longer."],
+      ["Logout sent to a user has not happened", "That device needs internet and the latest version of the app.", "Open the app on that device with internet. Older versions: publish and update first, then send Logout again."],
+      ["Login Records says to wait 30 seconds", "Too many wrong PINs were typed.", "Wait 30 seconds, then enter your own PIN."],
+    ]),
+    area("Menus, tabs and screen", [
+      ["Products, Login Records or Settings is not on the phone bar", "The bar holds four tabs.", "Tap More."],
+      ["A tab or button is missing", "Your access level may not include it.", "Ask a Super User to check Settings › User Management."],
+      ["The menu shows only icons", "Menu size is Small, or the side panel is closed.", "Tap the arrow on the side panel, or choose Medium under Settings › Appearance › View & Text Size."],
+      ["Letters are too small or too big", "Your own view settings.", "Settings › Appearance › View & Text Size: change Text size, or tap Reset."],
+      ["The Documents section or one document is missing", "Only Super Users see documents unless a Super User allows it.", "Ask a Super User to switch it on in User Management, under \"Documents (in Settings)\"."],
+      ["The Login Records tab is missing", "It is off for everyone except Super Users.", "A Super User turns it on in User Management, under \"Login Records tab\"."],
+    ]),
+    area("Counts and reports", [
+      ["New visits are missing from Reports", "The coloured box above Reports: its period and salesmen.", "Tap \"Include up to today\" or \"Show all salesmen\", or tap Change."],
+      ["A summary card and Reports show different numbers", "Most cards count this month. Reports count the chosen period.", "Compare with the \"Selected period\" card."],
+      ["Visits tab shows few or no visits", "The period buttons and the salesmen button.", "Choose This month, All time or Custom, and tick the salesmen."],
+      ["A city has no bar in City wise Analysis", "Karachi and Lahore are always shown; other cities are added.", "Tap the city under \"Other cities with visits\", or use Add city."],
+      ["One city appears under two spellings", "Capitals are matched for you; different spellings are not.", "Team › Retailers: edit the shop and correct its City."],
+      ["A visit shows \"Unknown shop\"", "That shop was deleted from Retailers.", "The old visit cannot be linked again. Record new visits against the shop that is in the list."],
+      ["Many shops counted with no city", "The City box of those shops is empty.", "Team › Retailers: edit the shop and enter its City."],
+      ["The salesman sees no data", "Agent, Member and Guest see only the salesmen linked to them.", "A Super User links the salesman in User Management."],
+    ]),
+    area("Visits and Planner", [
+      ["The shop is not in the New Visit list", "A shop must be added first, and be one you may see.", "Add it in Team › Retailers."],
+      ["\"Please give the reason for Other\"", "Outcome or Purpose is set to Other.", "Type the reason in the box below it."],
+      ["Cannot add shops on an earlier date", "Past days cannot be planned.", "Plan today or a later date."],
+      ["\"Already planned\" window appears", "The shop is planned within 7 days of that date.", "Cancel, Ignore (add as normal) or Add Additional (extra visit)."],
+      ["\"No salesman linked\" in Planner", "Your account has no salesman.", "Ask a Super User to link one."],
+    ]),
+    area("Retailers, import and backup", [
+      ["Import asks for a PIN", "The last step of every import needs a Super User PIN.", "Ask a Super User to enter it."],
+      ["Import says no rows found", "The file (.csv or .xlsx) has a column called Name.", "Use these columns: Name, Owner, City, Area, Phone, Address, Category, Salesman, Notes."],
+      ["\"Incomplete Import Format\"", "The listed column headings are not in the first row of the file.", "Add them and import again, or tap Ignore and Import to leave those details empty."],
+      ["Duplicate shops after an import", "Team › Retailers shows a yellow duplicates notice.", "Tap Review, then Keep both, Replace existing with new, or Delete new copy."],
+      ["\"This is a Data backup\" or \"This is a Settings backup\"", "The file does not match the Restore button used.", "Use Restore data for a data file and Restore settings for a settings file."],
+      ["\"This is not a Meta Opti Connect backup file\"", "The chosen file.", "Choose a file whose name starts with MetaOptiConnect."],
+      ["Wrong data after restoring a backup", "Restore replaces what is there with the file's copy.", "Restore the \"before-restore\" file that was saved to your downloads."],
+    ]),
+    area("Saving, sync and updates", [
+      ["Another phone does not show my visit", "Both devices need internet. Super Users: Settings › Memory & System Monitor › Live sync.", "Keep the app open with internet for a minute. Waiting changes upload by themselves. Do not erase data or uninstall first."],
+      ["No internet in the field", "The app keeps working and saves on the device.", "Open the app again when internet returns so it can upload."],
+      ["\"Could not save on this device\"", "Phone storage is full, or the browser is in private mode.", "Free some space, use a normal window, then reopen the app."],
+      ["A new feature is not showing", "The app may still be running the previous version.", "Close the app fully and open it again (twice if needed)."],
+      ["A PDF does not appear after Download PDF", "The Downloads folder, and any blocked-download message.", "Allow downloads for this app. On iPhone, use Share, then Save to Files."],
+    ]),
+  ],
+};

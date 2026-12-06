@@ -245,7 +245,13 @@ export const store = {
 };
 
 /** Session record. Short-lived sessions live in sessionStorage, "keep me logged in" in localStorage. */
-export type SessionInfo = { userId: string | null; expiresAt: number; persistent: boolean };
+export type SessionInfo = {
+  userId: string | null;
+  expiresAt: number;
+  persistent: boolean;
+  /** The account's remote-logout stamp as it was at sign-in (see `wasLoggedOut`). */
+  logoutAt?: string;
+};
 
 export const SESSION_TTL_MS = 12 * 60 * 60 * 1000; // 12 hours (normal, not "kept")
 export const REMEMBER_DAY_MS = 24 * 60 * 60 * 1000;
@@ -259,7 +265,7 @@ export type RememberDuration = (typeof REMEMBER_DURATIONS)[number];
  * Start a session. When `persistent` is true, `rememberDays` picks how long it's kept
  * (a number of days, or "always"); ignored when `persistent` is false.
  */
-export function startSession(userId: string | null, persistent: boolean, rememberDays: RememberDuration = 30): SessionInfo {
+export function startSession(userId: string | null, persistent: boolean, rememberDays: RememberDuration = 30, logoutAt?: string): SessionInfo {
   const ttl = !persistent
     ? SESSION_TTL_MS
     : rememberDays === "always"
@@ -269,6 +275,7 @@ export function startSession(userId: string | null, persistent: boolean, remembe
     userId,
     persistent,
     expiresAt: Date.now() + ttl,
+    logoutAt,
   };
   if (typeof window === "undefined") return info;
   endSession();
@@ -296,11 +303,11 @@ export function getSessionInfo(): SessionInfo | null {
 }
 
 /** Keep the saved session in step when someone else signs in from inside the app. */
-export function setSessionUser(userId: string) {
+export function setSessionUser(userId: string, logoutAt?: string) {
   const info = getSessionInfo();
   if (!info) return;
   const storage = info.persistent ? localStorage : sessionStorage;
-  storage.setItem(K_SESSION, JSON.stringify({ ...info, userId }));
+  storage.setItem(K_SESSION, JSON.stringify({ ...info, userId, logoutAt }));
 }
 
 export function endSession() {

@@ -1,6 +1,7 @@
 // User Management (access levels) for OptiVisit (local, device-side)
 
 import { endSession, getSessionInfo, hashPin, uid } from "./optivisit-store";
+import { noteLoggedOutRemotely } from "./remote-logout";
 
 export const ROLES = ["Super Admin", "Admin", "Agent", "Member", "Guest"] as const;
 export type Role = (typeof ROLES)[number];
@@ -45,10 +46,6 @@ export const PERMISSION_CATALOG: PermissionGroup[] = [
       { id: "module.visitLog", label: "History view", where: "History" },
       { id: "visit.create", label: "New visit and Record visit", where: "Header and Shops rows" },
       { id: "visit.delete", label: "Delete visit", where: "History rows" },
-      { id: "status.visit", label: "Visit statuses", where: "Visit form and badges" },
-      { id: "status.outcome", label: "Outcomes", where: "Visit form and badges" },
-      { id: "status.activity", label: "Visit activities (1–7)", where: "Visit form" },
-      { id: "status.unavailable", label: "Unavailable reasons", where: "Visit form" },
     ],
   },
   {
@@ -89,18 +86,32 @@ export const PERMISSION_CATALOG: PermissionGroup[] = [
     ],
   },
   {
+    id: "records",
+    label: "Login Records tab",
+    items: [
+      { id: "records.view", label: "Open the Login Records tab (own PIN)" },
+      { id: "records.dateFilter", label: "Choose the date range", where: "Login Records" },
+      { id: "records.salesmanFilter", label: "Salesman and User filters", where: "Login Records" },
+    ],
+  },
+  {
     id: "settings",
     label: "Settings tab",
     items: [
-      { id: "tab.settings", label: "Open the Settings tab (always available)" },
-      { id: "module.access", label: "User Management", where: "User Management" },
-      { id: "setting.users", label: "Create and manage users", where: "User Management" },
-      { id: "setting.roles", label: "Change access levels and custom profiles", where: "User Management" },
       { id: "setting.theme", label: "Color theme and icons", where: "Appearance" },
       { id: "setting.recentVisits", label: "Recent visits window (days / quantity)", where: "Recent visits window" },
       { id: "setting.pin", label: "Change PIN", where: "Security" },
-      { id: "setting.recovery", label: "Recovery email", where: "Security" },
       { id: "setting.erase", label: "Erase all data", where: "Danger zone" },
+    ],
+  },
+  {
+    id: "documents",
+    label: "Documents (in Settings)",
+    items: [
+      { id: "docs.troubleshooting", label: "Troubleshooting chart", where: "Settings › Documents" },
+      { id: "docs.guide", label: "User Guide", where: "Settings › Documents" },
+      { id: "docs.manual", label: "User Manual", where: "Settings › Documents" },
+      { id: "docs.changelog", label: "Change Log", where: "Settings › Documents" },
     ],
   },
 ];
@@ -122,7 +133,9 @@ export const ROLE_DEFAULTS: Record<Role, string[]> = {
   "Super Admin": allPermissionIds(),
   Admin: allPermissionIds().filter(
     (p) =>
-      !["setting.erase", "setting.users", "setting.roles", "module.access", "setting.recentVisits", "retailer.bulkDelete"].includes(p)
+      !["setting.erase", "setting.recentVisits", "retailer.bulkDelete"].includes(p) &&
+      !p.startsWith("records.") && // Login Records tab: Super Users only until switched on
+      !p.startsWith("docs.") // Documents: the same
   ),
   Agent: [
     "tab.dashboard", "tab.visits", "tab.planner", "tab.retailers", "tab.products",
@@ -130,14 +143,12 @@ export const ROLE_DEFAULTS: Record<Role, string[]> = {
     "visit.create", "retailer.create", "retailer.edit", "retailer.assignSalesman",
     "product.create", "product.edit",
     "dashboard.drilldown",
-    "status.visit", "status.outcome", "status.activity", "status.unavailable",
     "report.visitStatus", "report.outcome", "report.city", "report.filters",
   ],
   Member: [
     "tab.dashboard", "tab.visits", "tab.planner", "tab.products",
     "module.visitLog", "module.salesmanVisitLog", "module.products", "module.planner", "module.reports",
     "visit.create", "product.create",
-    "status.visit", "status.outcome", "status.activity", "status.unavailable",
     "report.visitStatus", "report.outcome", "report.city", "report.filters",
   ],
   Guest: ["tab.dashboard", "module.reports", "module.products", "report.visitStatus", "report.outcome", "report.city"],
@@ -160,6 +171,11 @@ export type AppUser = {
   accessViewOnly?: boolean;
   /** Admins only: may see who is signed in. Super Users always can. Missing = enabled. */
   seeOnlineUsers?: boolean;
+  /**
+   * When a Super User last signed this account out remotely. A device signed in before
+   * that stamp arrived signs out once; signing in afterwards works as usual.
+   */
+  logoutAt?: string;
   /** Custom access level profile this user follows. Cleared when their access is edited by hand. */
   profileId?: string;
   createdAt: string;
@@ -236,6 +252,8 @@ const K_USERS = "ov_users";
 const K_PROFILES = "ov_access_profiles";
 const K_CURRENT = "ov_current_user";
 const K_USER_MANUAL_ORDER = "ov_access_user_manual_order";
+/** Per tab: the signed-in account's remote-logout stamp as known at sign-in. */
+const K_KNOWN_LOGOUT = "ov_current_logout";
 
 function read<T>(k: string, fallback: T): T {
   if (typeof window === "undefined") return fallback;
@@ -255,10 +273,28 @@ export const accessStore = {
   getCurrentUserId: () => (typeof window !== "undefined" ? sessionStorage.getItem(K_CURRENT) : null),
   setCurrentUserId: (id: string | null) => {
     if (typeof window === "undefined") return;
-    if (id) sessionStorage.setItem(K_CURRENT, id);
-    else sessionStorage.removeItem(K_CURRENT);
+    if (id) {
+      sessionStorage.setItem(K_CURRENT, id);
+      sessionStorage.setItem(K_KNOWN_LOGOUT, accessStore.getUsers().find((u) => u.id === id)?.logoutAt ?? "");
+    } else {
+      sessionStorage.removeItem(K_CURRENT);
+      sessionStorage.removeItem(K_KNOWN_LOGOUT);
+    }
   },
 };
+
+/**
+ * True when a Super User has signed this account out since it signed in here. Stamps are
+ * only compared for being the same, so a device with a wrong clock cannot get stuck.
+ */
+export function wasLoggedOut(user: AppUser, known: string | null | undefined = sessionStorage.getItem(K_KNOWN_LOGOUT)) {
+  return !!user.logoutAt && user.logoutAt !== (known ?? "");
+}
+
+/** Sign these accounts out on all their devices, once. */
+export function logOutUsers(userIds: string[], at = new Date().toISOString()) {
+  accessStore.setUsers(accessStore.getUsers().map((u) => (userIds.includes(u.id) ? { ...u, logoutAt: at } : u)));
+}
 
 export function getAccessUserManualOrder(): string[] {
   const saved = read<unknown>(K_USER_MANUAL_ORDER, []);
@@ -273,7 +309,9 @@ export function setAccessUserManualOrder(userIds: string[]) {
 export function effectivePermissions(user: AppUser | null): string[] {
   if (!user) return allPermissionIds(); // no users configured yet → owner mode
   if (user.role === "Super Admin") return allPermissionIds();
-  return user.permissions;
+  // Accounts saved earlier may still list switches that have since been removed.
+  const known = new Set(allPermissionIds());
+  return user.permissions.filter((p) => known.has(p));
 }
 
 export function can(user: AppUser | null, permission: string): boolean {
@@ -501,12 +539,20 @@ export function restoreSignedInUser(): boolean {
   const session = getSessionInfo();
   if (!session) return false;
   const users = accessStore.getUsers();
-  if (!session.userId || users.length === 0 || accessStore.getCurrentUserId()) return true;
-  if (!users.some((u) => u.id === session.userId)) {
+  const current = accessStore.getCurrentUserId();
+  if (!session.userId || users.length === 0) return true;
+  const user = users.find((u) => u.id === (current ?? session.userId));
+  if (!current && !user) {
     endSession(); // the account was deleted
     return false;
   }
-  accessStore.setCurrentUserId(session.userId);
+  if (user && wasLoggedOut(user, current ? undefined : session.logoutAt)) {
+    endSession(); // signed out remotely while the app was closed
+    accessStore.setCurrentUserId(null);
+    noteLoggedOutRemotely();
+    return false;
+  }
+  if (!current) accessStore.setCurrentUserId(session.userId);
   return true;
 }
 

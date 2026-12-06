@@ -8,6 +8,8 @@ import { registerServiceWorker } from "@/lib/pwa";
 import { openData, SAVE_FAILED_EVENT } from "@/lib/optivisit-db";
 import { Button } from "@/components/ui/button";
 import { releaseBackGuard } from "@/lib/optivisit-back";
+import { noteSignIn, noteSignOut, uploadLoginRecords } from "@/lib/login-records";
+import { noteLoggedOutRemotely, reloadForUpdate, takeLoggedOutNotice } from "@/lib/remote-logout";
 import { Toaster } from "@/components/ui/sonner";
 import { toast } from "sonner";
 
@@ -29,6 +31,27 @@ function Index() {
   const [ready, setReady] = useState(false);
   const [unlocked, setUnlocked] = useState(false);
   const [failed, setFailed] = useState(false);
+  const [updating, setUpdating] = useState(false);
+
+  // Say why the sign-in screen is showing, once it is.
+  useEffect(() => {
+    if (!ready || unlocked || updating || !takeLoggedOutNotice()) return;
+    toast.info("A Super User logged you out", { description: "Sign in again to continue.", duration: 10_000 });
+  }, [ready, unlocked, updating]);
+
+  const lock = () => {
+    noteSignOut();
+    releaseBackGuard();
+    setUnlocked(false);
+  };
+  /** Signed out remotely: load the newest version of the app before anyone signs in again. */
+  const logOutForUpdate = () => {
+    noteLoggedOutRemotely();
+    setUpdating(true);
+    lock();
+    // While reloading, stay put: the message belongs on the page that comes back.
+    void reloadForUpdate().then((reloading) => !reloading && setUpdating(false));
+  };
 
   useEffect(() => {
     let cancelled = false;
@@ -38,6 +61,7 @@ function Index() {
       () => {
         if (cancelled) return;
         stop = startSync();
+        void uploadLoginRecords(); // e.g. a sign-out made without internet
         registerServiceWorker();
         setUnlocked(restoreSignedInUser());
         setReady(true);
@@ -68,17 +92,25 @@ function Index() {
 
   if (!ready) return null;
 
+  if (updating)
+    return (
+      <div className="flex min-h-screen flex-col items-center justify-center gap-2 p-6 text-center">
+        <p className="text-sm font-semibold">A Super User logged you out</p>
+        <p className="text-xs text-muted-foreground">Loading the latest version of the app…</p>
+      </div>
+    );
+
   return (
     <>
       {unlocked ? (
-        <OptiVisitApp
-          onLock={() => {
-            releaseBackGuard();
-            setUnlocked(false);
+        <OptiVisitApp onLock={lock} onLoggedOut={logOutForUpdate} />
+      ) : (
+        <PinGate
+          onUnlock={() => {
+            noteSignIn();
+            setUnlocked(true);
           }}
         />
-      ) : (
-        <PinGate onUnlock={() => setUnlocked(true)} />
       )}
       <Toaster position="top-center" />
     </>

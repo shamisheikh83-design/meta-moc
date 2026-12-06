@@ -1,0 +1,373 @@
+// User Manual: every screen, button and rule in full.
+// The access table at the end is built from the app's own permission list and level defaults.
+
+import { PERMISSION_CATALOG, ROLE_DEFAULTS, ROLES } from "../optivisit-access";
+import { OUTCOMES, SHOP_CATEGORIES, VISIT_PURPOSES } from "../optivisit-store";
+import type { DocData, DocSection } from "./types";
+
+const chapter = (title: string, ...blocks: DocSection["blocks"]): DocSection => ({ title, blocks });
+
+/** The level named "Super Admin" in the app is what screens and messages call a Super User. */
+const levelName = (role: string) => (role === "Super Admin" ? "Super User" : role);
+
+const accessSection = (): DocSection => ({
+  title: "Appendix: what each level can do at first",
+  blocks: [
+    {
+      p: "Where each level starts. A Super User can change any switch for one user, or build a custom profile. Super Users always have everything. Everyone can open Settings, and only Super Users manage users.",
+    },
+    ...PERMISSION_CATALOG.flatMap((group) => [
+      { p: group.label },
+      {
+        table: {
+          head: ["Item", ...ROLES.map(levelName)],
+          widths: [3.2, 1, 1, 1, 1, 1],
+          rows: group.items.map((item) => [
+            item.label,
+            ...ROLES.map((role) => (role === "Super Admin" || ROLE_DEFAULTS[role].includes(item.id) ? "Yes" : "-")),
+          ]),
+        },
+      },
+    ]),
+  ],
+});
+
+export function manual(): DocData {
+  return {
+    id: "manual",
+    title: "User Manual",
+    about: "The complete manual: every screen, button and rule.",
+    sections: [
+      chapter(
+        "1. About Meta Opti Connect",
+        { p: "Meta Opti Connect is a field visit management system for salesmen who call on opticians. It records visits, keeps the shop and salesman lists, plans visits ahead, keeps a lens product list and shows reports." },
+        {
+          table: {
+            head: ["Word", "Meaning"],
+            widths: [1, 3],
+            rows: [
+              ["Retailer / shop", "An optician's shop that is visited."],
+              ["Salesman", "The person who visits shops. Each shop can be assigned to one salesman."],
+              ["User", "A person who signs in to the app with a User ID and a 4-digit PIN. A user can be linked to one or more salesmen."],
+              ["Level", "What a user may open and do: Super User, Admin, Agent, Member, Guest, or a custom profile."],
+              ["Visit", "One recorded call on a shop, with date, purpose, outcome and notes."],
+              ["PKT", "Pakistan time (GMT+5). Every date and time in the app uses it, whatever the phone is set to."],
+            ],
+          },
+        },
+        { p: "The app works on phones, tablets and computers, keeps working without internet, and shares changes between devices when internet is available." },
+      ),
+      chapter(
+        "2. Installing and first-time setup",
+        { p: "Installing the app" },
+        {
+          steps: [
+            "Open the app's web address in the phone's or computer's browser.",
+            "Open the browser menu and choose \"Add to Home screen\" or \"Install app\".",
+            "Start it from its own icon (the gold glasses frame).",
+          ],
+        },
+        { p: "A brand new app with no PIN yet" },
+        {
+          steps: [
+            "Enter a recovery email. It is used only to help reset the PIN.",
+            "Create a 4-digit PIN and confirm it.",
+            "Open Settings › User Management and create the first Super User: name, User ID and PIN.",
+            "Add salesmen in Team › Salesmen, then shops in Team › Retailers, then the other users.",
+          ],
+        },
+        { note: "Until the first user account is created, whoever knows the device PIN has full access. Create the Super User early." },
+      ),
+      chapter(
+        "3. Signing in and out",
+        {
+          list: [
+            "Sign in with your User ID or email and your 4-digit PIN.",
+            "Without \"Keep me logged in\", the sign-in lasts up to 12 hours on that device.",
+            "With \"Keep me logged in\", choose 1, 3, 7 or 30 days, or Always. Use it on your own phone only.",
+            "Sign out with the sign-out icon at the top, or Settings › Security › Lock app.",
+            "A Super User can sign you out from another device. The app then loads its latest version and asks you to sign in again.",
+            "The phone's Back button closes the open window first, then returns to the earlier tab. It does not leave the app.",
+          ],
+        },
+        { p: "Forgot your PIN" },
+        {
+          list: [
+            "With user accounts: tap \"Forgot your PIN?\", enter your User ID or email and tap Send request. A Super User confirms it is you and sets a new PIN.",
+            "Without user accounts: your mail app opens a message to the recovery email holding a reset code. Send it, then type the code (it lasts 30 minutes) and choose a new PIN.",
+          ],
+        },
+      ),
+      chapter(
+        "4. Finding your way",
+        {
+          table: {
+            head: ["Menu item", "What it holds"],
+            widths: [1, 3],
+            rows: [
+              ["Home", "Summary cards, reports and recent visits."],
+              ["Visits", "Coverage of shops and the history of every visit."],
+              ["Planner", "Plan which shops to visit on which day."],
+              ["Team", "Retailers (shops) and Salesmen."],
+              ["Products", "The lens product list."],
+              ["Login Records", "Who signed in, when and for how long."],
+              ["Settings", "Users, appearance, security, backup and documents."],
+            ],
+          },
+        },
+        {
+          list: [
+            "Phones: a bar along the bottom holds the first four tabs you may open, and More holds the rest.",
+            "Tablets and computers: a side panel on the left. The arrow at its top switches between names and icons only. On screens narrower than 1280 pixels it starts with icons only.",
+            "Top bar: app name, current tab, your name, and the sign-out icon.",
+            "Super Users (and Admins, unless a Super User turns it off) also see the number of users signed in. Tap it to see who.",
+          ],
+        },
+        { note: "You only see the tabs and buttons your access level allows." },
+      ),
+      chapter(
+        "5. Home",
+        { p: "Home greets you, offers New Visit and Adjust View, and shows summary cards. Tap a card to open the list behind it." },
+        {
+          table: {
+            head: ["Card", "What it counts"],
+            widths: [1.1, 2.9],
+            rows: [
+              ["Visits today", "Visits dated today, compared with yesterday."],
+              ["This week", "Visits in the last 7 days, compared with the 7 days before."],
+              ["This month", "Visits this month, compared with last month."],
+              ["Selected period", "Visits in the period chosen for Reports."],
+              ["Cities / Areas", "Different cities and areas visited this month."],
+              ["Retailers", "Shops in your list, and how many were visited this month."],
+              ["Recovery visits", "Visits this month whose purpose is recovery."],
+              ["Complaints", "Visits this month with a complaint purpose or outcome. Fewer is better."],
+              ["Needs attention", "Shops not visited in more than 30 days, or never."],
+              ["Success rate", "Successful plus Satisfactory outcomes, out of visits made this month."],
+              ["Satisfaction level", "Satisfactory outcomes only, out of the same visits."],
+              ["Not Met / Visit Again", "Visits this month with the outcome Not Met."],
+            ],
+          },
+        },
+        { p: "Adjust View" },
+        {
+          list: [
+            "Cards: show all, or only the cards you tick. Reposition Cards changes their order: drag a name or use the arrow keys.",
+            "Salesmen: count everyone together, or only the salesmen you pick.",
+            "Date Range: From and To for Reports, at most one year.",
+            "Charts: show Tiles, Bars or both, and set the strength of the colours.",
+            "These choices are remembered on the device.",
+          ],
+        },
+        { p: "Reports & Analysis" },
+        {
+          list: [
+            "The coloured box shows the period and salesmen counted. Change, Include up to today and Show all salesmen adjust them.",
+            "Visit Status splits entries into Regular Visits, Complaint Visits, Recovery Visits, Others Reasons, Not Visited and No Update. Each entry is counted once.",
+            "Outcome splits the visits by what came of them.",
+            "City wise Analysis shows, per city, shops visited once, visited more than once, and not visited. Karachi and Lahore are always shown; tap another city or use Add city.",
+            "Export CSV saves the visits to a spreadsheet file: choose the dates and the columns.",
+          ],
+        },
+        { p: "Recent visits lists the latest visits. You can show one salesman's, and Show more brings the next ones. Settings decides how many days and visits it holds." },
+      ),
+      chapter(
+        "6. Recording a visit",
+        { p: "Tap New Visit on Home, New visit on Visits, or the record button beside a shop." },
+        {
+          table: {
+            head: ["Box", "What to enter"],
+            widths: [1, 3],
+            rows: [
+              ["Visit date", "Today is filled in. Change it if the visit was on another day."],
+              ["Retailer", "Type to search by shop, owner, city, area, address or phone. Sort A to Z or area wise."],
+              ["Salesman", "Filled in from the shop's assigned salesman."],
+              ["City and Area", "Filled in from the shop. Change them if the visit was elsewhere."],
+              ["Purpose", `${VISIT_PURPOSES.join(", ")}. With Other, write the purpose.`],
+              ["Outcome", `${OUTCOMES.join(", ")}. With Other, write the reason.`],
+              ["Notes", "Anything worth remembering."],
+            ],
+          },
+        },
+        { p: "Tap Save visit. It is saved on the device at once and uploaded when there is internet. A purpose containing \"recovery\" or \"complaint\" is counted as a recovery or complaint visit." },
+        { note: "A shop must already be in Team › Retailers before a visit can be recorded for it." },
+      ),
+      chapter(
+        "7. Visits tab",
+        {
+          list: [
+            "Period: Today, This week, This month, All time or Custom (From and To). The tab opens on your last choice.",
+            "Salesmen button: pick whose shops and visits to show, with Check all and Uncheck all.",
+            "Summary numbers: shops, visited, not visited and coverage percent.",
+            "Shops view: each shop with its visit count and last visit. Search, sort, filter by number of visits, and group as a list, by city or by number of visits. Tap a shop's count to see the visit dates.",
+            "History view: every visit. Search, sort (newest, oldest, shop, salesman), group (by day, city, salesman, outcome or none), export to CSV, and delete if you are allowed.",
+          ],
+        },
+      ),
+      chapter(
+        "8. Planner",
+        {
+          steps: [
+            "Choose the salesman (if you are linked to more than one).",
+            "Pick a day in the calendar. Years 2026 to 2040 can be chosen.",
+            "Tick the shops to visit. Changes save as you go. On a saved day use Add shops or Remove shops.",
+            "Tap the circle when a shop has been visited.",
+          ],
+        },
+        {
+          list: [
+            "Calendar colours: Planned, All visited, Some missed.",
+            "If a shop is already planned within 7 days of the date, a window warns you. Cancel, Ignore (add it normally) or Add Additional (an extra visit).",
+            "Past days cannot be planned. A planned shop not visited can be marked missed or removed.",
+            "\"Next 5 planned meetings\" lists what is coming; missed visits are summarised by date.",
+            "Only a Super User can use Delete all plans, with a PIN.",
+          ],
+        },
+      ),
+      chapter(
+        "9. Team: Retailers",
+        { p: "Shops are grouped by salesman and numbered from 1 in each group. Tap a salesman to open or close the group." },
+        {
+          table: {
+            head: ["Action", "How"],
+            widths: [1.1, 2.9],
+            rows: [
+              ["Add one shop", `Tap Add. Shop name is required; also owner, city, area, category (${SHOP_CATEGORIES.join(", ")}), salesman, address and notes.`],
+              ["Edit or delete", "Use the pencil or the bin in the shop's row. A shop with visits warns you: they stay as \"Unknown shop\"."],
+              ["Change salesman", "Pick the salesman in the shop's row."],
+              ["Search and filter", "Search by name, city, area or owner, or filter by salesman."],
+              ["Added by, User, Date added, City", "Lists that work together. Clear filters shows all. Added by and User are shown to Admins and Super Users."],
+              ["Select several", "Tap Select, tick shops or whole groups, then Shift / Assign to move them to a salesman, or Delete (Super User PIN twice)."],
+            ],
+          },
+        },
+        { p: "Importing shops from Excel or CSV" },
+        {
+          steps: [
+            "Tap Import. The window shows the column headings with an example. Tap Next.",
+            "Choose a .csv or .xlsx file. Headings in the first row: Name, Owner, City, Area, Phone, Address, Category, Salesman, Notes.",
+            "If headings are missing, \"Incomplete Import Format\" lists them: Cancel, or Ignore and Import (Name is always needed).",
+            "Check the summary: rows, skipped, shops to import, and matches with existing shops. Tap \"Yes, import\".",
+            "Enter a Super User PIN. The shops are saved only after the right PIN.",
+          ],
+        },
+        { p: "Duplicates: every row is imported; a shop whose name matches another is flagged. Tap Review to compare them, then Keep both, Replace existing with new, or Delete new copy. Visit history is kept." },
+      ),
+      chapter(
+        "10. Team: Salesmen",
+        {
+          list: [
+            "Add salesman: name, city, region and mobile number. Names must be different from each other.",
+            "Each row shows shops, visits this month, success rate and satisfaction level.",
+            "Editing a name also carries it to past visits.",
+            "Search by name, city, region or mobile.",
+          ],
+        },
+      ),
+      chapter(
+        "11. Products",
+        {
+          list: [
+            "Add: product name (required), brand, lens type, material, coating, refractive index, power range, base curve, diameter, colour or tint, price (Rs), stock, SKU, supplier, warranty and notes.",
+            "Lens type and material lists have Add New Category.",
+            "Products are grouped by lens type. Tap a product to see all details, edit or delete it.",
+            "Search by name, brand, SKU, material or coating, or filter by lens type.",
+            "Agents, Members and Guests see the products they recorded themselves.",
+          ],
+        },
+      ),
+      chapter(
+        "12. Login Records",
+        {
+          list: [
+            "The tab is off for everyone except Super Users until a Super User allows it.",
+            "Unlock with your own PIN. It locks again when you leave. After several wrong PINs it waits 30 seconds.",
+            "Choose From and To dates, a salesman or a user. You get logins, total duration, a summary by user and each login.",
+            "A new login is a PIN sign-in, or coming back after more than 15 minutes away. Duration is the time the app was open on screen.",
+            "Status shows Active now, Signed out, or Closed without sign-out.",
+            "Super Users see everyone. Others see their own logins and those of salesmen linked to them; moving a salesman moves that history.",
+          ],
+        },
+      ),
+      chapter(
+        "13. Settings: User Management",
+        { p: "Opens as \"Signed out\". Enter your PIN to use it; it locks again when you leave Settings." },
+        {
+          table: {
+            head: ["Level", "In short"],
+            widths: [1, 3],
+            rows: [
+              ["Super User", "Everything. At most two. (Shown as Super Admin in the level list.)"],
+              ["Admin", "Sees every salesman's data. Most actions, but not user management. Erasing data, Login Records and Documents only if allowed."],
+              ["Agent", "Sees only linked salesmen's data. Records visits and looks after their shops."],
+              ["Member", "Sees only linked salesmen's data, with fewer actions."],
+              ["Guest", "Sees only linked salesmen's data, mainly to look."],
+              ["Custom profile", "A reusable setup you name yourself, with its own data scope and ticked items."],
+            ],
+          },
+        },
+        {
+          list: [
+            "Add user: name, User ID, email (optional), level, 4-digit PIN and, for Agent, Member or Guest, the linked salesmen.",
+            "Access: tick or untick each tab, section and action. Salesmen: choose whose data the user sees.",
+            "Sort users by role, A to Z, or your own manual order.",
+            "Access view-only mode lets a user look at their own access, after their PIN.",
+            "PIN reset requests appear at the top. Confirm who is asking, then set a new PIN or dismiss.",
+            "Logout beside a user, or Logout all users, signs them out once, for example after an update. It reaches a device when it is online with the latest version.",
+            "Deleting a user needs your PIN twice. Their data can be kept, moved to another user, or deleted.",
+          ],
+        },
+      ),
+      chapter(
+        "14. Settings: other sections",
+        { p: "Memory & System Monitor (Super Users): app memory, device storage, offline files, host and cloud response times, cloud data size and live sync. Figures are for this device." },
+        { p: "Appearance" },
+        {
+          list: [
+            "Theme and icon pack are your own and do not change other users. Fine tuning adjusts toolbar, background, token and font colours.",
+            "View & Text Size: App view (Compact, Standard, Comfortable), Font, Text size, and Menu size.",
+            "Menu size: Small shows icons only, Medium icons and names, Large bigger icons and names.",
+          ],
+        },
+        { p: "Recent visits window: how many days and how many visits the Home list holds. Security: change your PIN, or Lock app." },
+        { p: "Backup & Restore (Super Users)" },
+        {
+          list: [
+            "Backup settings or Backup data: enter a Super User PIN and a file is saved to your downloads.",
+            "A Settings file holds users and levels, themes and view choices, app settings, products, categories and visit plans. A Data file holds visits, retailers and salesmen.",
+            "Restore: enter a Super User PIN, choose the file, check the counts, then tap Restore. You can first download a copy of what is there now.",
+            "A restore replaces what is there on every device after sync. Login records are in neither file.",
+          ],
+        },
+        { note: "Keep backup files private: they hold account records, shop names and phone numbers." },
+        { p: "Documents: Troubleshooting chart, User Guide, User Manual and Change Log. Each has Download PDF, and Download all makes one PDF. Only Super Users see them unless a Super User allows a document for a user." },
+        { p: "Danger zone: Erase all data clears everything stored on this device, after your PIN. Make sure changes have uploaded and take a backup first." },
+      ),
+      chapter(
+        "15. Saving, sync and offline use",
+        {
+          list: [
+            "Everything is saved on the device first. With internet it is shared with the other devices within moments.",
+            "Without internet, keep working. Changes upload when you are back online.",
+            "If two devices change different records, both changes are kept.",
+            "The app can keep up to about 50 MB of data on a device. Memory & System Monitor shows how much is used.",
+            "A new version arrives when the app is closed and opened again while online.",
+          ],
+        },
+        { note: "Do not use a private browser window for daily work: what it saves is thrown away." },
+      ),
+      chapter(
+        "16. Good practice",
+        {
+          list: [
+            "Give every person their own User ID. Never share PINs.",
+            "Record visits the same day.",
+            "Keep City filled in for every shop, spelled one way.",
+            "Take a Data and a Settings backup regularly, and before any big import or delete.",
+            "After an app update, use Logout all users so everyone starts on the new version.",
+          ],
+        },
+      ),
+      accessSection(),
+    ],
+  };
+}

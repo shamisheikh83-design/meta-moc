@@ -32,6 +32,7 @@ import {
   setSalesmanIds,
   setAccessViewOnly,
   setSeeOnlineUsers,
+  logOutUsers,
   PROFILE_BASE_ROLES,
   profileStore,
   saveProfile,
@@ -67,50 +68,124 @@ export function AccessControl({
   onChanged: () => void;
 }) {
   const users = accessStore.getUsers();
-  const isSuper = currentUser?.role === "Super Admin";
 
   if (users.length === 0) return <FirstSuperUser onChanged={onChanged} />;
   if (!currentUser) return <SignInPanel onChanged={onChanged} users={users} />;
 
+  if (currentUser.role === "Super Admin")
+    return <SuperUserSection key={currentUser.id} users={users} currentUser={currentUser} onChanged={onChanged} />;
+
+  return currentUser.accessViewOnly === false ? (
+    <div className="rounded-xl border p-4 flex items-center gap-2">
+      <Lock className="w-4 h-4 shrink-0 text-muted-foreground" />
+      <p className="text-xs text-muted-foreground">
+        Your Super User has not made view-only access details available for your account.
+      </p>
+    </div>
+  ) : (
+    <OwnAccessView key={currentUser.id} currentUser={currentUser} />
+  );
+}
+
+/** User Management for Super Users: signed out each time Settings is opened, until their PIN is entered. */
+function SuperUserSection({ users, currentUser, onChanged }: { users: AppUser[]; currentUser: AppUser; onChanged: () => void }) {
+  const [unlocked, setUnlocked] = useState(false);
+  const pending = users.filter((u) => u.pinResetRequestedAt).length;
+
+  if (!unlocked) {
+    return (
+      <SectionLock
+        user={currentUser}
+        hint="Enter your PIN to manage users and access levels."
+        buttonLabel="Open"
+        notice={pending ? `${pending} PIN reset request${pending === 1 ? "" : "s"} waiting` : undefined}
+        onUnlock={() => setUnlocked(true)}
+      />
+    );
+  }
+
   return (
     <div className="space-y-4">
-      {isSuper && (
-        <div className="flex items-start justify-between gap-2">
-          <div>
-            <h3 className="text-sm font-semibold flex items-center gap-1.5">
-              <ShieldCheck className="w-4 h-4" /> User Management
-            </h3>
-            <p className="text-xs text-muted-foreground mt-1">
-              Signed in as <span className="font-medium">{currentUser.name}</span> · {currentUser.role}
-            </p>
-          </div>
-          <Button
-            size="sm"
-            variant="outline"
-            onClick={() => {
-              accessStore.setCurrentUserId(null);
-              onChanged();
-            }}
-          >
-            <LogOut className="w-3.5 h-3.5 mr-1" /> Sign out
+      <div className="flex items-start justify-between gap-2">
+        <div>
+          <h3 className="text-sm font-semibold flex items-center gap-1.5">
+            <ShieldCheck className="w-4 h-4" /> User Management
+          </h3>
+          <p className="text-xs text-muted-foreground mt-1">
+            Signed in as <span className="font-medium">{currentUser.name}</span> · {currentUser.role}
+          </p>
+        </div>
+        <Button size="sm" variant="outline" onClick={() => setUnlocked(false)}>
+          <Lock className="w-3.5 h-3.5 mr-1" /> Sign out
+        </Button>
+      </div>
+      <SuperUserPanel users={users} currentUser={currentUser} onChanged={onChanged} />
+    </div>
+  );
+}
+
+/** The "Signed out" face of User Management. The PIN check is local to this section. */
+function SectionLock({
+  user,
+  hint,
+  buttonLabel,
+  notice,
+  onUnlock,
+}: {
+  user: AppUser;
+  hint: string;
+  buttonLabel: string;
+  notice?: string;
+  onUnlock: () => void;
+}) {
+  const [pin, setPin] = useState("");
+  const [error, setError] = useState("");
+  const [checking, setChecking] = useState(false);
+
+  const tryUnlock = async () => {
+    if (pin.length !== 4 || checking) return;
+    setChecking(true);
+    const ok = await verifyPin(user, pin);
+    setChecking(false);
+    setPin("");
+    if (!ok) return setError("That PIN is not correct.");
+    setError("");
+    onUnlock();
+  };
+
+  return (
+    <div className="rounded-xl border p-4 space-y-3">
+      <h3 className="text-sm font-semibold flex items-center gap-1.5">
+        <ShieldCheck className="w-4 h-4" /> User Management
+      </h3>
+      <div className="flex flex-col items-center text-center gap-2 py-2">
+        <span className="flex h-10 w-10 items-center justify-center rounded-full bg-muted">
+          <Lock className="w-4 h-4 text-muted-foreground" />
+        </span>
+        <div>
+          <p className="text-sm font-medium">Signed out</p>
+          <p className="text-[0.6875rem] text-muted-foreground mt-0.5">{hint}</p>
+          {notice && <p className="text-[0.6875rem] font-medium text-amber-700 dark:text-amber-300 mt-1">{notice}</p>}
+        </div>
+        <div className="flex items-center gap-2 mt-1">
+          <Input
+            type="password"
+            inputMode="numeric"
+            autoComplete="off"
+            maxLength={4}
+            aria-label="PIN for User Management"
+            className="w-24 text-center tracking-widest"
+            placeholder="••••"
+            value={pin}
+            onChange={(e) => { setPin(e.target.value.replace(/\D/g, "")); setError(""); }}
+            onKeyDown={(e) => e.key === "Enter" && tryUnlock()}
+          />
+          <Button size="sm" onClick={tryUnlock} disabled={pin.length !== 4 || checking}>
+            <KeyRound className="w-3.5 h-3.5 mr-1" /> {buttonLabel}
           </Button>
         </div>
-      )}
-
-      {!isSuper ? (
-        currentUser.accessViewOnly === false ? (
-          <div className="rounded-xl border p-4 flex items-center gap-2">
-            <Lock className="w-4 h-4 shrink-0 text-muted-foreground" />
-            <p className="text-xs text-muted-foreground">
-              Your Super User has not made view-only access details available for your account.
-            </p>
-          </div>
-        ) : (
-          <OwnAccessView currentUser={currentUser} />
-        )
-      ) : (
-        <SuperUserPanel users={users} currentUser={currentUser} onChanged={onChanged} />
-      )}
+        {error && <p role="alert" className="text-[0.6875rem] text-destructive">{error}</p>}
+      </div>
     </div>
   );
 }
@@ -122,60 +197,15 @@ export function AccessControl({
  */
 function OwnAccessView({ currentUser }: { currentUser: AppUser }) {
   const [unlocked, setUnlocked] = useState(false);
-  const [pin, setPin] = useState("");
-  const [error, setError] = useState("");
-  const [checking, setChecking] = useState(false);
-
-  const tryUnlock = async () => {
-    if (pin.length !== 4 || checking) return;
-    setChecking(true);
-    const ok = await verifyPin(currentUser, pin);
-    setChecking(false);
-    if (!ok) {
-      setError("That PIN is not correct.");
-      setPin("");
-      return;
-    }
-    setError("");
-    setPin("");
-    setUnlocked(true);
-  };
 
   if (!unlocked) {
     return (
-      <div className="rounded-xl border p-4 space-y-3">
-        <h3 className="text-sm font-semibold flex items-center gap-1.5">
-          <ShieldCheck className="w-4 h-4" /> User Management
-        </h3>
-        <div className="flex flex-col items-center text-center gap-2 py-2">
-          <span className="flex h-10 w-10 items-center justify-center rounded-full bg-muted">
-            <Lock className="w-4 h-4 text-muted-foreground" />
-          </span>
-          <div>
-            <p className="text-sm font-medium">Signed out</p>
-            <p className="text-[0.6875rem] text-muted-foreground mt-0.5">
-              Re-enter your PIN to view your own access level details.
-            </p>
-          </div>
-          <div className="flex items-center gap-2 mt-1">
-            <Input
-              type="password"
-              inputMode="numeric"
-              maxLength={4}
-              autoFocus
-              className="w-24 text-center tracking-widest"
-              placeholder="••••"
-              value={pin}
-              onChange={(e) => { setPin(e.target.value.replace(/\D/g, "")); setError(""); }}
-              onKeyDown={(e) => e.key === "Enter" && tryUnlock()}
-            />
-            <Button size="sm" onClick={tryUnlock} disabled={pin.length !== 4 || checking}>
-              <KeyRound className="w-3.5 h-3.5 mr-1" /> View access
-            </Button>
-          </div>
-          {error && <p className="text-[0.6875rem] text-destructive">{error}</p>}
-        </div>
-      </div>
+      <SectionLock
+        user={currentUser}
+        hint="Re-enter your PIN to view your own access level details."
+        buttonLabel="View access"
+        onUnlock={() => setUnlocked(true)}
+      />
     );
   }
 
@@ -248,7 +278,7 @@ function SignInPanel({ users, onChanged }: { users: AppUser[]; onChanged: () => 
   const submit = async () => {
     const user = await signIn(username, pin);
     if (!user) return toast.error("Invalid user ID/email or PIN");
-    setSessionUser(user.id);
+    setSessionUser(user.id, user.logoutAt);
     toast.success(`Welcome ${user.name}`);
     onChanged();
   };
@@ -380,10 +410,21 @@ function SuperUserPanel({
         </div>
       )}
 
+      <div className="flex items-center justify-between gap-2 rounded-xl border p-3">
+        <div className="min-w-0">
+          <p className="text-xs font-medium">Logout all users</p>
+          <p className="text-[0.625rem] text-muted-foreground">
+            Signs every other account out once, so they sign in again on the latest version. You stay signed in.
+          </p>
+        </div>
+        <LogoutDialog users={users.filter((u) => u.id !== currentUser.id)} all onChanged={onChanged} />
+      </div>
+
       <div className="space-y-2">
         {sorted.map((u, index) => (
           <div key={u.id} className={`rounded-xl border p-3 space-y-2 ${u.pinResetRequestedAt ? "border-amber-300 dark:border-amber-800" : ""}`}>
-            <div className="flex items-start justify-between gap-2">
+            {/* Phones: the buttons get their own line, so the name is never squeezed. */}
+            <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
               <div className="min-w-0">
                 <div className="flex items-center gap-1.5 flex-wrap">
                   <div className="text-sm font-medium truncate">{u.name}</div>
@@ -394,8 +435,11 @@ function SuperUserPanel({
                   )}
                 </div>
                 <div className="text-[0.6875rem] text-muted-foreground">@{u.username}{u.email ? ` · ${u.email}` : ""}</div>
+                {u.logoutAt && (
+                  <div className="text-[0.625rem] text-muted-foreground">Logout sent {formatAppDateTime(u.logoutAt, { day: "2-digit", month: "short", hour: "numeric", minute: "2-digit" })}</div>
+                )}
               </div>
-              <div className="flex flex-wrap items-center justify-end gap-1">
+              <div className="flex flex-wrap items-center gap-1 sm:justify-end">
                 {sortMode === "manual" && (
                   <>
                     <Button
@@ -423,6 +467,7 @@ function SuperUserPanel({
                   </>
                 )}
                 {u.pinResetRequestedAt && <PinResetRequestDialog user={u} onChanged={onChanged} />}
+                {u.role !== "Super Admin" && <LogoutDialog users={[u]} onChanged={onChanged} />}
                 <PermissionsDialog user={u} onChanged={onChanged} />
                 {isScopedRole(u.role) && <SalesmenDialog user={u} onChanged={onChanged} />}
                 <EditUserDialog user={u} onChanged={onChanged} />
@@ -489,6 +534,49 @@ function SuperUserPanel({
         ))}
       </div>
     </div>
+  );
+}
+
+/** Confirms, then signs one account (or all the others) out on every device, once. */
+function LogoutDialog({ users, all = false, onChanged }: { users: AppUser[]; all?: boolean; onChanged: () => void }) {
+  const [open, setOpen] = useState(false);
+  const who = all ? "all other users" : users[0]?.name;
+
+  const send = () => {
+    logOutUsers(users.map((u) => u.id));
+    toast.success(`Logout sent to ${who}`, {
+      description: navigator.onLine ? undefined : "It goes out when this device is online.",
+    });
+    setOpen(false);
+    onChanged();
+  };
+
+  return (
+    <Dialog open={open} onOpenChange={setOpen}>
+      <DialogTrigger asChild>
+        {all ? (
+          <Button size="sm" variant="destructive" className="shrink-0" disabled={users.length === 0}>
+            <LogOut className="w-3.5 h-3.5 mr-1" /> Logout all
+          </Button>
+        ) : (
+          <Button size="sm" variant="outline" className="h-8 text-xs" aria-label={`Logout ${who}`}>
+            <LogOut className="w-3.5 h-3.5 mr-1" /> Logout
+          </Button>
+        )}
+      </DialogTrigger>
+      <DialogContent className="max-w-sm">
+        <DialogHeader><DialogTitle>Logout {who}?</DialogTitle></DialogHeader>
+        <p className="text-xs text-muted-foreground">
+          {all ? `${users.length} account${users.length === 1 ? " is" : "s are"}` : "This account is"} signed out once on
+          every device, as soon as the device is online with the latest version of the app. Signing in again works
+          straight away. Saved work is kept; anything typed but not yet saved is lost.
+        </p>
+        <DialogFooter className="gap-2">
+          <Button size="sm" variant="outline" onClick={() => setOpen(false)}>Cancel</Button>
+          <Button size="sm" variant="destructive" onClick={send}>Logout</Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   );
 }
 
@@ -881,7 +969,7 @@ function ProfilesDialog({ onChanged }: { onChanged: () => void }) {
                       <div className="min-w-0">
                         <div className="truncate text-sm font-medium">{p.name}</div>
                         <div className="truncate text-[0.6875rem] text-muted-foreground">
-                          {p.baseRole} data scope · {p.permissions.length} permissions · {using} user{using === 1 ? "" : "s"}
+                          {p.baseRole} data scope · {p.permissions.filter((id) => allPermissionIds().includes(id)).length} permissions · {using} user{using === 1 ? "" : "s"}
                           {p.description ? ` · ${p.description}` : ""}
                         </div>
                       </div>

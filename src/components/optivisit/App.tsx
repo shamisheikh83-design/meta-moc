@@ -1,5 +1,6 @@
 import { Fragment, createContext, useContext, useEffect, useMemo, useRef, useState } from "react";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Tabs, TabsContent } from "@/components/ui/tabs";
+import { BottomMenu, SidePanel, type MenuItem } from "./AppMenu";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -13,27 +14,46 @@ import { store, uid, hashPin, VISIT_STATUSES, OUTCOMES, VISIT_PURPOSES, SHOP_CAT
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { THEME_PALETTE, THEME_PRESETS, NO_FILL, getTheme, setTheme, applyTheme, defaultTheme, type AppTheme, ICON_PACKS, DEFAULT_ICON_PACK, getIconPack, type IconPack } from "@/lib/optivisit-theme";
 import { Switch } from "@/components/ui/switch";
-import { APP_FONTS, APP_VIEWS, TEXT_SIZES, applyDisplay, defaultDisplay, getDisplay, setDisplay, type DisplayPrefs } from "@/lib/optivisit-display";
+import { APP_FONTS, APP_VIEWS, DISPLAY_EVENT, MENU_SIZES, TEXT_SIZES, applyDisplay, defaultDisplay, getDisplay, panelShowsNames, setDisplay, type DisplayPrefs } from "@/lib/optivisit-display";
 import { startPresence } from "@/lib/optivisit-presence";
 import { closeTopOverlay, guardBackButton } from "@/lib/optivisit-back";
 import { eraseData } from "@/lib/optivisit-db";
+import { checkLoginUser, startLoginTracking } from "@/lib/login-records";
 
-import { LayoutDashboard, ClipboardList, BarChart3, Store, Settings as SettingsIcon, Plus, Trash2, LogOut, MapPin, Phone, User, Users, Calendar as CalendarIcon, Check, X, Pencil, Upload, ChevronDown, Search, ArrowUpDown, TrendingUp, TrendingDown, Minus, Target, Lock, AlertTriangle, Clock, AlertCircle, RotateCcw, Package, ChevronsUpDown, Building2, ThumbsUp, Repeat2, CalendarDays, Download, Sparkles, ListChecks, SlidersHorizontal, ArrowLeftRight, ALargeSmall, ChevronRight } from "lucide-react";
+import { LayoutDashboard, ClipboardList, BarChart3, Store, Settings as SettingsIcon, Plus, Trash2, LogOut, MapPin, Phone, User, Users, Calendar as CalendarIcon, Check, X, Pencil, Upload, ChevronDown, Search, ArrowUpDown, TrendingUp, TrendingDown, Minus, Target, Lock, AlertTriangle, Clock, AlertCircle, RotateCcw, Package, ChevronsUpDown, Building2, ThumbsUp, Repeat2, CalendarDays, Download, Sparkles, ListChecks, SlidersHorizontal, ArrowLeftRight, ALargeSmall, ChevronRight, History } from "lucide-react";
 import { toast } from "sonner";
 import { AccessControl } from "./AccessControl";
 import { OnlineUsers } from "./OnlineUsers";
 import { useOnSync } from "./useOnSync";
 import { SystemMonitor } from "./SystemMonitor";
 import { Documents } from "./Documents";
-import { accessStore, can, scopedSalesmanIds, isScopedRole, matchSuperUserPin, canSeeOnlineUsers, type AppUser } from "@/lib/optivisit-access";
+import { ImportHelpDialog, IncompleteImportDialog } from "./ImportDialogs";
+import { cellOf, missingColumns } from "@/lib/import-columns";
+import { BackupRestore } from "./BackupRestore";
+import { SuperUserPinDialog } from "./SuperUserPinDialog";
+import { LoginRecords } from "./LoginRecords";
+import { ShopFilterBar } from "./ShopFilterBar";
+import { NO_SHOP_FILTERS, filterShops, shopFilterOptions, type ShopFilterKey } from "@/lib/retailer-filters";
+import { accessStore, can, scopedSalesmanIds, isScopedRole, matchSuperUserPin, canSeeOnlineUsers, wasLoggedOut, type AppUser } from "@/lib/optivisit-access";
 import { addDaysToDateKey, addMonthsToMonthKey, appDateKey, appDayStartMs, appHour, appMonthKey, appTimestampOnDate, formatAppDate, formatAppDateTime, formatAppTime, localDateFromKey } from "@/lib/app-time";
 import { countVisitsByRetailer, filterVisitsForReport, isVisitInDateRange, lastVisitByRetailer, PLANNER_END_YEAR, PLANNER_START_YEAR, summarizeCoverage, visitCountBucket, visitRangeForPreset, VISIT_COUNT_BUCKETS, type VisitCountBucket, type VisitRangePreset } from "@/lib/visit-counts";
 import { PERMANENT_CITIES, buildCityReport, emptyCityTotals, isComplaintVisit, isRecoveryVisit, isVisitMade, normalizeCity, successSummary, visitKind } from "@/lib/report-counts";
 
 
-type Tab = "dashboard" | "visits" | "planner" | "retailers" | "products" | "settings";
+type Tab = "dashboard" | "visits" | "planner" | "retailers" | "products" | "logins" | "settings";
 
-export function OptiVisitApp({ onLock }: { onLock: () => void }) {
+/** In menu order: the phone bar keeps the first four the user may open, the rest go under "More". */
+const MENU: MenuItem<Tab>[] = [
+  { id: "dashboard", label: "Home", icon: LayoutDashboard },
+  { id: "visits", label: "Visits", icon: ClipboardList },
+  { id: "planner", label: "Planner", icon: CalendarDays },
+  { id: "retailers", label: "Team", icon: Users },
+  { id: "products", label: "Products", icon: Package },
+  { id: "logins", label: "Logins", longLabel: "Login Records", icon: History },
+  { id: "settings", label: "Settings", icon: SettingsIcon },
+];
+
+export function OptiVisitApp({ onLock, onLoggedOut }: { onLock: () => void; onLoggedOut: () => void }) {
   const [tab, setTab] = useState<Tab>("dashboard");
   const [visits, setVisits] = useState<Visit[]>([]);
   const [retailers, setRetailers] = useState<Retailer[]>([]);
@@ -43,6 +63,23 @@ export function OptiVisitApp({ onLock }: { onLock: () => void }) {
   const [visitsSelectionByUser, setVisitsSelectionByUser] = useState<Record<string, string[]>>({});
   const visitFilterUserKey = currentUser?.id ?? "owner";
   const [accessVersion, setAccessVersion] = useState(0);
+
+  // The menu follows this user's choices in View & Text Size.
+  const [display, setDisplayPrefs] = useState<DisplayPrefs>(() => getDisplay(accessStore.getCurrentUserId()));
+  useEffect(() => {
+    const onDisplay = (e: Event) => setDisplayPrefs((e as CustomEvent<DisplayPrefs>).detail);
+    window.addEventListener(DISPLAY_EVENT, onDisplay);
+    return () => window.removeEventListener(DISPLAY_EVENT, onDisplay);
+  }, []);
+
+  // Wide enough for the side panel to show names without squeezing the page.
+  const [roomy, setRoomy] = useState(() => window.matchMedia("(min-width: 1280px)").matches);
+  useEffect(() => {
+    const query = window.matchMedia("(min-width: 1280px)");
+    const onChange = () => setRoomy(query.matches);
+    query.addEventListener("change", onChange);
+    return () => query.removeEventListener("change", onChange);
+  }, []);
 
   // Tabs visited, newest last: where Back leads.
   const tabTrail = useRef<Tab[]>([]);
@@ -62,6 +99,13 @@ export function OptiVisitApp({ onLock }: { onLock: () => void }) {
       onLock();
       return;
     }
+    // A Super User signed this account out from another device.
+    if (user && wasLoggedOut(user)) {
+      store.setSession(false);
+      accessStore.setCurrentUserId(null);
+      onLoggedOut();
+      return;
+    }
     setCurrentUser(user);
     applyTheme(getTheme(id));
     applyDisplay(getDisplay(id));
@@ -78,6 +122,10 @@ export function OptiVisitApp({ onLock }: { onLock: () => void }) {
   useEffect(loadData, []);
   useOnSync(loadData);
 
+  // Login Records: note who is using the app and for how long.
+  useEffect(() => startLoginTracking(), []);
+  useEffect(() => checkLoginUser(), [accessVersion]);
+
   // Everyone signed in is announced, whether or not they may see the list themselves.
   useEffect(() => {
     if (!currentUser) return;
@@ -86,9 +134,13 @@ export function OptiVisitApp({ onLock }: { onLock: () => void }) {
 
   const allowed = (p: string) => can(currentUser, p);
   const hasUsers = typeof window !== "undefined" && accessStore.getUsers().length > 0;
-  const visibleTabs: Tab[] = (["dashboard", "visits", "planner", "retailers", "products", "settings"] as Tab[]).filter(
-    (t) => t === "settings" || allowed(`tab.${t}`)
+  const menuItems = MENU.filter(
+    ({ id }) => id === "settings" || allowed(id === "logins" ? "records.view" : `tab.${id}`)
   );
+  const visibleTabs = menuItems.map((item) => item.id);
+  const panelNames = panelShowsNames(display, roomy);
+  const togglePanel = () =>
+    setDisplay(accessStore.getCurrentUserId(), { ...display, panel: panelNames ? "icons" : "names" });
 
   useEffect(() => {
     if (!visibleTabs.includes(tab)) setTab(visibleTabs[0] ?? "settings");
@@ -141,20 +193,20 @@ export function OptiVisitApp({ onLock }: { onLock: () => void }) {
 
 
   return (
-    <div className="min-h-screen bg-background pb-[calc(5.5rem+env(safe-area-inset-bottom))] md:pb-8">
+    <div className="min-h-screen bg-background pb-[calc(6rem+env(safe-area-inset-bottom))] md:pb-0">
       <Tabs value={tab} onValueChange={(v) => openTab(v as Tab)}>
         <header className="sticky top-0 z-20 ov-toolbar shadow-sm">
-          <div className="max-w-6xl mx-auto px-3 sm:px-4 h-14 md:h-16 grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2 sm:gap-3 md:flex md:justify-between">
+          <div className="px-3 sm:px-4 h-14 md:h-16 grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2 sm:gap-3">
             <div className="flex min-w-0 items-center gap-2">
               {/* The app's own icon (gold glasses frame), same as the installed app. */}
               <img src="/icons/icon-192.png" alt="" width={36} height={36} className="h-9 w-9 shrink-0 rounded-[10px] ring-1 ring-white/40" />
               <div className="min-w-0">
                 <div className="truncate text-sm md:text-base font-semibold leading-none">Meta Opti Connect</div>
                 <div className="mt-0.5 flex min-w-0 items-center gap-1 text-[0.625rem] opacity-80">
-                  <span className="shrink-0 capitalize">{tab === "retailers" ? "team" : tab}</span>
-                  {/* Phones have no room beside the buttons, so the name sits under the app name. */}
+                  <span className="shrink-0 capitalize">{tab === "retailers" ? "team" : tab === "logins" ? "login records" : tab}</span>
+                  {/* On phones there is no room beside the buttons, so the name sits under the app name. */}
                   {currentUser?.name && (
-                    <span className="flex min-w-0 items-center gap-0.5 lg:hidden">
+                    <span className="flex min-w-0 items-center gap-0.5 md:hidden">
                       <span aria-hidden>·</span>
                       <User className="h-2.5 w-2.5 shrink-0" />
                       <span className="truncate font-semibold">{currentUser.name}</span>
@@ -164,19 +216,9 @@ export function OptiVisitApp({ onLock }: { onLock: () => void }) {
               </div>
             </div>
 
-            {/* Desktop navigation lives in the toolbar */}
-            <TabsList className="hidden md:flex bg-white/10 rounded-2xl p-1 h-12 gap-0.5 lg:rounded-full lg:h-10 lg:gap-1">
-              {visibleTabs.includes("dashboard") && <TopTab value="dashboard" icon={<LayoutDashboard className="w-4 h-4" />} label="Home" />}
-              {visibleTabs.includes("visits") && <TopTab value="visits" icon={<ClipboardList className="w-4 h-4" />} label="Visits" />}
-              {visibleTabs.includes("planner") && <TopTab value="planner" icon={<CalendarDays className="w-4 h-4" />} label="Planner" />}
-              {visibleTabs.includes("retailers") && <TopTab value="retailers" icon={<Users className="w-4 h-4" />} label="Team" />}
-              {visibleTabs.includes("products") && <TopTab value="products" icon={<Package className="w-4 h-4" />} label="Products" />}
-              <TopTab value="settings" icon={<SettingsIcon className="w-4 h-4" />} label="Settings" />
-            </TabsList>
-
             <div className="flex items-center gap-1 sm:gap-2">
               {currentUser?.name && (
-                <div className="hidden lg:flex items-center gap-1.5 max-w-[140px] text-xs font-medium text-current/90">
+                <div className="hidden md:flex items-center gap-1.5 max-w-[12rem] text-xs font-medium text-current/90">
                   <User className="w-3.5 h-3.5 shrink-0 opacity-80" />
                   <span className="truncate">{currentUser.name}</span>
                 </div>
@@ -194,7 +236,10 @@ export function OptiVisitApp({ onLock }: { onLock: () => void }) {
           </div>
         </header>
 
-        <main className="max-w-6xl mx-auto px-3 sm:px-4 pt-3 sm:pt-4">
+        {/* Tablets and computers: the side panel beside the page. */}
+        <div className="md:flex md:items-start">
+        <SidePanel items={menuItems} current={tab} onOpen={openTab} size={display.menuSize} showNames={panelNames} onToggle={togglePanel} />
+        <main className="min-w-0 max-w-6xl mx-auto px-3 sm:px-4 pt-3 sm:pt-4 md:flex-1 md:pb-8">
           {visibleTabs.includes("dashboard") && (
             <TabsContent value="dashboard">
               <Dashboard visits={visibleVisits} retailers={visibleRetailers} salesmen={visibleSalesmen} currentUser={currentUser} allowed={allowed} onVisitSaved={refreshVisits} />
@@ -240,6 +285,15 @@ export function OptiVisitApp({ onLock }: { onLock: () => void }) {
               <Products products={visibleProducts} currentUser={currentUser} allowed={allowed} refresh={refreshProducts} />
             </TabsContent>
           )}
+          {visibleTabs.includes("logins") && (
+            <TabsContent value="logins">
+              <LoginRecords
+                currentUser={currentUser}
+                canChooseDates={allowed("records.dateFilter")}
+                canChoosePeople={allowed("records.salesmanFilter")}
+              />
+            </TabsContent>
+          )}
           <TabsContent value="settings">
             <SettingsPanel
               onLock={onLock}
@@ -249,50 +303,14 @@ export function OptiVisitApp({ onLock }: { onLock: () => void }) {
             />
           </TabsContent>
         </main>
+        </div>
 
-        {/* Mobile bottom navigation */}
-        <nav className="md:hidden fixed bottom-0 inset-x-0 z-20 border-t bg-card/95 backdrop-blur pb-[env(safe-area-inset-bottom)]">
-          <TabsList
-            className="max-w-3xl mx-auto w-full grid h-[4.25rem] bg-transparent p-0 rounded-none"
-            style={{ gridTemplateColumns: `repeat(${visibleTabs.length}, minmax(0, 1fr))` }}
-          >
-            {visibleTabs.includes("dashboard") && <NavTab value="dashboard" icon={<LayoutDashboard className="w-5 h-5" />} label="Home" />}
-            {visibleTabs.includes("visits") && <NavTab value="visits" icon={<ClipboardList className="w-5 h-5" />} label="Visits" />}
-            {visibleTabs.includes("planner") && <NavTab value="planner" icon={<CalendarDays className="w-5 h-5" />} label="Planner" />}
-            {visibleTabs.includes("retailers") && <NavTab value="retailers" icon={<Users className="w-5 h-5" />} label="Team" />}
-            {visibleTabs.includes("products") && <NavTab value="products" icon={<Package className="w-5 h-5" />} label="Products" />}
-            <NavTab value="settings" icon={<SettingsIcon className="w-5 h-5" />} label="Settings" />
-          </TabsList>
-        </nav>
+        {/* Phones: the bar along the bottom. */}
+        <BottomMenu items={menuItems} current={tab} onOpen={openTab} size={display.menuSize} />
       </Tabs>
     </div>
   );
 }
-
-function TopTab({ value, icon, label }: { value: string; icon: React.ReactNode; label: string }) {
-  return (
-    <TabsTrigger
-      value={value}
-      className="flex flex-col items-center justify-center gap-0.5 h-10 px-1.5 rounded-xl text-[0.625rem] leading-none font-bold lg:flex-row lg:gap-1.5 lg:h-8 lg:px-3 lg:rounded-full lg:text-xs text-[color:var(--ov-toolbar-foreground)] opacity-75 data-[state=active]:opacity-100 data-[state=active]:bg-card data-[state=active]:text-foreground data-[state=active]:shadow-sm"
-    >
-      {icon}
-      <span>{label}</span>
-    </TabsTrigger>
-  );
-}
-
-function NavTab({ value, icon, label }: { value: string; icon: React.ReactNode; label: string }) {
-  return (
-    <TabsTrigger
-      value={value}
-      className="relative flex min-w-0 flex-col items-center justify-center gap-1 h-full px-0 rounded-none data-[state=active]:bg-accent/60 data-[state=active]:text-primary data-[state=active]:shadow-none text-muted-foreground after:absolute after:top-0 after:h-0.5 after:w-8 after:rounded-full after:bg-transparent data-[state=active]:after:bg-primary"
-    >
-      {icon}
-      <span className="max-w-full truncate text-[10px] font-bold">{label}</span>
-    </TabsTrigger>
-  );
-}
-
 
 /* ---------------- Dashboard ---------------- */
 function greetingFor(d: Date) {
@@ -322,6 +340,13 @@ function Dashboard({
 }) {
   const [newVisitOpen, setNewVisitOpen] = useState(false);
   const canCreateVisit = allowed("visit.create");
+  const canAdjust = allowed("report.filters");
+  const canExport = allowed("report.export");
+  const reportShown: Record<ChartKey, boolean> = {
+    status: allowed("report.visitStatus"),
+    outcome: allowed("report.outcome"),
+    city: allowed("report.city"),
+  };
   const now = new Date();
   // Days and months are counted on the app clock (PKT), whatever the device is set to.
   const today = appDateKey(now);
@@ -371,32 +396,39 @@ function Dashboard({
   });
 
   const retailerById = new Map(retailers.map((r) => [r.id, r]));
-  const citiesFor = (list: Visit[]) => {
-    const set = new Set<string>();
-    list.forEach((v) => {
-      const city = visitCity(v, retailerById.get(v.retailerId));
-      if (city) set.add(city);
-    });
-    return set.size;
-  };
-  const areasFor = (list: Visit[]) => {
-    const set = new Set<string>();
+  // The cities and areas visited: the card counts them, tapping it lists exactly those.
+  const placesFor = (list: Visit[]) => {
+    const cities = new Set<string>();
+    const areas = new Map<string, { name: string; cities: Set<string> }>();
     list.forEach((v) => {
       const r = retailerById.get(v.retailerId);
+      const city = visitCity(v, r);
+      if (city) cities.add(city);
       const area = (v.area || r?.area || (r?.address || "").split(",")[0] || "").trim();
-      if (area) set.add(area.toLowerCase());
+      if (!area) return;
+      const entry = areas.get(area.toLowerCase()) ?? { name: area, cities: new Set<string>() };
+      if (city) entry.cities.add(city);
+      areas.set(area.toLowerCase(), entry);
     });
-    return set.size;
+    return {
+      cities: Array.from(cities).sort((a, b) => a.localeCompare(b)),
+      areas: Array.from(areas.values(), (a) => ({ name: a.name, cities: Array.from(a.cities).sort().join(", ") })).sort((a, b) => a.name.localeCompare(b.name)),
+    };
   };
-  const citiesMonth = citiesFor(visitsMonth);
-  const citiesLastMonth = citiesFor(visitsLastMonth);
-  const areasMonth = areasFor(visitsMonth);
-  const areasLastMonth = areasFor(visitsLastMonth);
+  const placesMonth = placesFor(visitsMonth);
+  const placesLastMonth = placesFor(visitsLastMonth);
+  const citiesMonth = placesMonth.cities.length;
+  const citiesLastMonth = placesLastMonth.cities.length;
+  const areasMonth = placesMonth.areas.length;
+  const areasLastMonth = placesLastMonth.areas.length;
 
   const notMetMonth = visitsMonth.filter((v) => v.outcome === "Not Met");
   const notMetLastMonth = visitsLastMonth.filter((v) => v.outcome === "Not Met");
 
-  const [drill, setDrill] = useState<null | { title: string; kind: "visits" | "retailers"; visits?: Visit[]; retailers?: Retailer[] }>(null);
+  const [drill, setDrill] = useState<null | { title: string; kind: "visits" | "retailers" | "places"; visits?: Visit[]; retailers?: Retailer[] }>(null);
+  const canDrill = allowed("dashboard.drilldown");
+  /** A summary card only opens its list for users allowed to see it. */
+  const drillInto = (next: NonNullable<typeof drill>) => (canDrill ? () => setDrill(next) : undefined);
 
   const settings = store.getSettings();
 
@@ -437,11 +469,15 @@ function Dashboard({
     }
   };
 
-  const chartViews = useChartViews();
-  const range = useReportRange();
+  const savedViews = useChartViews();
+  const savedRange = useReportRange();
   const salesmanFilter = useSalesmanFilter();
+  // Without Adjust View everyone gets the standard report: last 30 days, all salesmen, usual charts.
+  // Choices another user saved on this device must not hide figures from someone who cannot change them.
+  const chartViews = canAdjust ? savedViews : { ...savedViews, views: DEFAULT_VIEWS };
+  const range = canAdjust ? savedRange : { ...savedRange, preset: "monthly" as const, ...presetRange("monthly") };
   // Ignore saved names of salesmen that no longer exist so they can't silently empty the reports.
-  const activeSalesmen = salesmanFilter.selected.filter((n) => salesmen.some((s) => s.name === n));
+  const activeSalesmen = canAdjust ? salesmanFilter.selected.filter((n) => salesmen.some((s) => s.name === n)) : [];
 
   // Visits inside the From / To dates (and salesmen) picked in Adjust View.
   const periodVisits = filterVisitsForReport(visits, range.from, range.to, activeSalesmen);
@@ -461,7 +497,7 @@ function Dashboard({
               icon={<ClipboardList />}
               trend={trendOf(visitsTodayList.length, visitsYesterdayList.length)}
               trendCaption="vs yesterday"
-              onClick={() => setDrill({ title: "Visits today", kind: "visits", visits: visitsTodayList })}
+              onClick={drillInto({ title: "Visits today", kind: "visits", visits: visitsTodayList })}
             />
     ) },
     { id: "this-week", label: "This week", el: (
@@ -471,7 +507,7 @@ function Dashboard({
               icon={<Clock />}
               trend={trendOf(visitsThisWeek.length, visitsLastWeek.length)}
               trendCaption="vs last week"
-              onClick={() => setDrill({ title: "Visits this week", kind: "visits", visits: visitsThisWeek })}
+              onClick={drillInto({ title: "Visits this week", kind: "visits", visits: visitsThisWeek })}
             />
     ) },
     { id: "this-month", label: "This month", el: (
@@ -481,7 +517,7 @@ function Dashboard({
               icon={<CalendarIcon />}
               trend={trendOf(visitsMonth.length, visitsLastMonth.length)}
               trendCaption="vs last month"
-              onClick={() => setDrill({ title: "Visits this month", kind: "visits", visits: visitsMonth })}
+              onClick={drillInto({ title: "Visits this month", kind: "visits", visits: visitsMonth })}
             />
     ) },
     // Only users who can set the From / To dates get the card that depends on them.
@@ -491,7 +527,7 @@ function Dashboard({
               value={periodVisits.length}
               icon={<CalendarDays />}
               caption={activeSalesmen.length ? `${periodText} · ${activeSalesmen.length} salesm${activeSalesmen.length === 1 ? "an" : "en"}` : periodText}
-              onClick={() => setDrill({ title: `Visits ${periodText}`, kind: "visits", visits: periodVisits })}
+              onClick={drillInto({ title: `Visits ${periodText}`, kind: "visits", visits: periodVisits })}
             />
     ) }] : []),
     { id: "cities-areas", label: "Cities / Areas", el: (
@@ -501,6 +537,7 @@ function Dashboard({
               icon={<Building2 />}
               trend={[trendOf(citiesMonth, citiesLastMonth), trendOf(areasMonth, areasLastMonth)]}
               trendCaption="Cities / Areas vs last month"
+              onClick={drillInto({ title: "Cities / Areas this month", kind: "places" })}
             />
     ) },
     { id: "retailers", label: "Retailers", el: (
@@ -509,7 +546,7 @@ function Dashboard({
               value={retailers.length}
               icon={<Store />}
               caption={`${activeRetailersThisMonth} active this month`}
-              onClick={() => setDrill({ title: "Retailers", kind: "retailers", retailers })}
+              onClick={drillInto({ title: "Retailers", kind: "retailers", retailers })}
             />
     ) },
     { id: "recovery-visits", label: "Recovery visits", el: (
@@ -519,7 +556,7 @@ function Dashboard({
               icon={<RotateCcw />}
               trend={trendOf(recoveryMonth.length, recoveryLastMonth.length)}
               trendCaption="vs last month"
-              onClick={() => setDrill({ title: "Recovery visits this month", kind: "visits", visits: recoveryMonth })}
+              onClick={drillInto({ title: "Recovery visits this month", kind: "visits", visits: recoveryMonth })}
             />
     ) },
     { id: "complaints", label: "Complaints", el: (
@@ -530,7 +567,7 @@ function Dashboard({
               trend={trendOf(complaintsMonth.length, complaintsLastMonth.length)}
               trendCaption="vs last month"
               goodDirection="down"
-              onClick={() => setDrill({ title: "Complaints this month", kind: "visits", visits: complaintsMonth })}
+              onClick={drillInto({ title: "Complaints this month", kind: "visits", visits: complaintsMonth })}
             />
     ) },
     { id: "needs-attention", label: "Needs attention", el: (
@@ -540,7 +577,7 @@ function Dashboard({
               icon={<AlertTriangle />}
               accent="orange"
               caption="not visited in 30+ days"
-              onClick={() => setDrill({ title: "Not visited in 30+ days", kind: "retailers", retailers: staleRetailers })}
+              onClick={drillInto({ title: "Not visited in 30+ days", kind: "retailers", retailers: staleRetailers })}
             />
     ) },
     { id: "success-rate", label: "Success rate", el: (
@@ -551,7 +588,7 @@ function Dashboard({
               trend={trendOf(success.successRate, successLastMonth.successRate, { suffix: "pt" })}
               trendCaption="vs last month"
               caption={`${success.successful.length} of ${success.made} this month`}
-              onClick={() => setDrill({ title: "Successful / satisfactory visits this month", kind: "visits", visits: success.successful })}
+              onClick={drillInto({ title: "Successful / satisfactory visits this month", kind: "visits", visits: success.successful })}
             />
     ) },
     { id: "satisfactory", label: "Satisfaction level", el: (
@@ -562,7 +599,7 @@ function Dashboard({
               trend={trendOf(success.satisfactionLevel, successLastMonth.satisfactionLevel, { suffix: "pt" })}
               trendCaption="vs last month"
               caption={`${success.satisfactory.length} of ${success.made} satisfactory`}
-              onClick={() => setDrill({ title: "Satisfactory visits this month", kind: "visits", visits: success.satisfactory })}
+              onClick={drillInto({ title: "Satisfactory visits this month", kind: "visits", visits: success.satisfactory })}
             />
     ) },
     { id: "not-met-visit-again", label: "Not Met / Visit Again", el: (
@@ -573,7 +610,7 @@ function Dashboard({
               trend={trendOf(notMetMonth.length, notMetLastMonth.length)}
               trendCaption="vs last month"
               goodDirection="down"
-              onClick={() => setDrill({ title: "Not Met / Visit Again this month", kind: "visits", visits: notMetMonth })}
+              onClick={drillInto({ title: "Not Met / Visit Again this month", kind: "visits", visits: notMetMonth })}
             />
     ) },
   ];
@@ -587,7 +624,7 @@ function Dashboard({
     ...cardOrder.flatMap((id) => dashboardCards.filter((c) => c.id === id)),
     ...dashboardCards.filter((c) => !cardOrder.includes(c.id)),
   ];
-  const shownCards = pickMode ? orderedCards.filter((c) => pickedIds.includes(c.id)) : orderedCards;
+  const shownCards = !canAdjust ? dashboardCards : pickMode ? orderedCards.filter((c) => pickedIds.includes(c.id)) : orderedCards;
   const togglePicked = (id: string) =>
     savePickPref(true, pickedIds.includes(id) ? pickedIds.filter((x) => x !== id) : [...pickedIds, id]);
 
@@ -608,6 +645,7 @@ function Dashboard({
             )}
           </Dialog>
         )}
+        {canAdjust && (
         <button
           type="button"
           onClick={() => setAdjustOpen((o) => !o)}
@@ -618,10 +656,11 @@ function Dashboard({
           Adjust View
           <ChevronDown className={`w-3.5 h-3.5 transition-transform ${adjustOpen ? "rotate-180" : ""}`} />
         </button>
+        )}
         </div>
       </div>
 
-      {adjustOpen && (
+      {canAdjust && adjustOpen && (
         <AdjustViewPanel
           cards={orderedCards.map((c) => ({ id: c.id, label: c.label }))}
           onReorder={(order) => savePickPref(pickMode, pickedCards, order)}
@@ -632,6 +671,7 @@ function Dashboard({
           onPickAll={() => savePickPref(true, allCardIds)}
           onPickNone={() => savePickPref(true, [])}
           showReports={allowed("module.reports")}
+          reportShown={reportShown}
           chartViews={chartViews}
           range={range}
           salesmen={salesmen}
@@ -656,7 +696,9 @@ function Dashboard({
           from={range.from}
           to={range.to}
           selectedSalesmen={activeSalesmen}
-          onChangePeriod={() => { setAdjustOpen(true); window.scrollTo({ top: 0, behavior: "smooth" }); }}
+          shown={reportShown}
+          canExport={canExport}
+          onChangePeriod={canAdjust ? () => { setAdjustOpen(true); window.scrollTo({ top: 0, behavior: "smooth" }); } : undefined}
           onIncludeToday={() => range.onToChange(appDateKey())}
           onAllSalesmen={salesmanFilter.clear}
         />
@@ -699,6 +741,32 @@ function Dashboard({
                   })}
                 </ul>
               )
+            ) : drill?.kind === "places" ? (
+              <div className="space-y-3">
+                {[
+                  { title: "Cities", rows: placesMonth.cities.map((name) => ({ name, cities: "" })) },
+                  { title: "Areas", rows: placesMonth.areas },
+                ].map((list) => (
+                  <section key={list.title}>
+                    <h4 className="sticky top-0 bg-primary/10 px-3 py-1.5 text-xs font-bold text-primary backdrop-blur">
+                      {list.title} ({list.rows.length})
+                    </h4>
+                    {list.rows.length === 0 ? (
+                      <EmptyHint text={`No ${list.title.toLowerCase()} visited this month.`} />
+                    ) : (
+                      <ol className="divide-y">
+                        {list.rows.map((row, i) => (
+                          <li key={row.name} className="flex items-baseline gap-2 px-1 py-2 text-sm">
+                            <span className="min-w-6 text-right text-[0.6875rem] tabular-nums text-muted-foreground">{i + 1}.</span>
+                            <span className="min-w-0 flex-1 truncate font-medium">{row.name}</span>
+                            {row.cities && <span className="max-w-[45%] truncate text-[0.6875rem] text-muted-foreground">{row.cities}</span>}
+                          </li>
+                        ))}
+                      </ol>
+                    )}
+                  </section>
+                ))}
+              </div>
             ) : (drill?.retailers ?? []).length === 0 ? (
               <EmptyHint text="No retailers added yet." />
             ) : (
@@ -916,11 +984,11 @@ function StatCard({
   const theme = getTheme(accessStore.getCurrentUserId());
   const iconPack = getIconPack(theme.iconPack);
   const iconChipClass = theme.iconPackEnabled ? iconPack.chipClass : "rounded-lg bg-primary/10 text-primary";
+  const Tile = onClick ? "button" : "div";
   return (
-    <button
-      type="button"
-      onClick={onClick}
-      className="flex flex-col items-center text-center rounded-xl border bg-card p-2 sm:p-3 transition active:scale-[0.98] hover:shadow-sm"
+    <Tile
+      {...(onClick ? { type: "button" as const, onClick } : {})}
+      className={`flex flex-col items-center text-center rounded-xl border bg-card p-2 sm:p-3 ${onClick ? "transition active:scale-[0.98] hover:shadow-sm" : ""}`}
     >
       {icon && (
         <span
@@ -968,7 +1036,7 @@ function StatCard({
       {caption && (
         <div className="text-[0.5rem] sm:text-[0.625rem] leading-tight mt-1 text-muted-foreground/80 line-clamp-2">{caption}</div>
       )}
-    </button>
+    </Tile>
   );
 }
 
@@ -1183,6 +1251,7 @@ function VisitLog({
   visitCounts,
   countPeriodLabel,
   canDelete,
+  canExport,
 }: {
   /** Visits already narrowed by the Visits tab's salesman and date-range filters. */
   visits: Visit[];
@@ -1193,6 +1262,7 @@ function VisitLog({
   /** Short description of the selected date range, e.g. "this month". */
   countPeriodLabel: string;
   canDelete: boolean;
+  canExport: boolean;
 }) {
   const [query, setQuery] = useState("");
   const [sort, setSort] = useState<"newest" | "oldest" | "retailer" | "salesman">("newest");
@@ -1306,7 +1376,7 @@ function VisitLog({
             <SelectItem value="none">No grouping</SelectItem>
           </SelectContent>
         </Select>
-        <ExportCsvDialog visits={sorted} retailers={retailers} filenameHint="log" />
+        {canExport && <ExportCsvDialog visits={sorted} retailers={retailers} filenameHint="log" />}
       </div>
 
       {sorted.length === 0 ? (
@@ -1969,6 +2039,7 @@ function AdjustViewPanel({
   onPickNone,
   onReorder,
   showReports,
+  reportShown,
   chartViews,
   range,
   salesmen,
@@ -1986,6 +2057,7 @@ function AdjustViewPanel({
   onPickNone: () => void;
   onReorder: (ids: string[]) => void;
   showReports: boolean;
+  reportShown: Record<ChartKey, boolean>;
   chartViews: ReturnType<typeof useChartViews>;
   range: ReturnType<typeof useReportRange>;
   salesmen: Salesman[];
@@ -2111,6 +2183,7 @@ function AdjustViewPanel({
             <p className="text-[0.625rem] text-muted-foreground">Max range: 1 year.</p>
           </section>
 
+          {CHART_KEYS.some((k) => reportShown[k]) && (
           <section className="space-y-2 border-t pt-3">
             <h3 className="text-xs font-semibold">Charts</h3>
             <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
@@ -2121,7 +2194,7 @@ function AdjustViewPanel({
                 <ViewChip label="Bars" on={CHART_KEYS.every((k) => views[k].bars)} onClick={() => toggleAll("bars")} />
               </span>
             </div>
-            {CHART_KEYS.map((k) => (
+            {CHART_KEYS.filter((k) => reportShown[k]).map((k) => (
               <div key={k} className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
                 <span className="w-24 text-xs text-muted-foreground">{CHART_LABELS[k]}</span>
                 <OpacitySlider value={views[k].opacity} onChange={(v) => setOpacity(k, v)} />
@@ -2132,6 +2205,7 @@ function AdjustViewPanel({
               </div>
             ))}
           </section>
+          )}
         </>
       )}
 
@@ -2151,6 +2225,8 @@ function ReportsPanels({
   from,
   to,
   selectedSalesmen,
+  shown,
+  canExport,
   onChangePeriod,
   onIncludeToday,
   onAllSalesmen,
@@ -2162,7 +2238,10 @@ function ReportsPanels({
   from: string;
   to: string;
   selectedSalesmen: string[];
-  onChangePeriod: () => void;
+  shown: Record<ChartKey, boolean>;
+  canExport: boolean;
+  /** Left out for users who may not use Adjust View. */
+  onChangePeriod?: () => void;
   onIncludeToday: () => void;
   onAllSalesmen: () => void;
 }) {
@@ -2309,7 +2388,7 @@ function ReportsPanels({
     <div className="space-y-3">
       <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3">
         <h3 className="text-sm font-semibold flex items-center gap-1.5"><BarChart3 className="w-4 h-4 text-muted-foreground" /> Reports &amp; Analysis</h3>
-        <ExportCsvDialog visits={salesmanVisits} retailers={retailers} defaultFrom={from} defaultTo={to} />
+        {canExport && <ExportCsvDialog visits={salesmanVisits} retailers={retailers} defaultFrom={from} defaultTo={to} />}
       </div>
       <div className="space-y-1.5 rounded-xl border-2 border-primary/40 bg-primary/10 px-3 py-2">
         <div className="flex items-center justify-between gap-2">
@@ -2317,7 +2396,7 @@ function ReportsPanels({
             <CalendarIcon className="h-4 w-4 shrink-0" />
             <span>{periodDate(from)} – {periodDate(to)}</span>
           </p>
-          <Button type="button" size="sm" variant="outline" className="h-7 shrink-0 text-xs" onClick={onChangePeriod}>Change</Button>
+          {onChangePeriod && <Button type="button" size="sm" variant="outline" className="h-7 shrink-0 text-xs" onClick={onChangePeriod}>Change</Button>}
         </div>
         <p className="text-xs text-foreground">
           <b className="tabular-nums">{filtered.length}</b> visit{filtered.length === 1 ? "" : "s"} counted · Salesmen:{" "}
@@ -2339,6 +2418,7 @@ function ReportsPanels({
         )}
       </div>
 
+      {shown.status && (
       <CollapsibleSection compact title="Visit Status" badge={filtered.length} subtitle={selectionSummary}>
         <SegmentViews
           segments={visitSegments}
@@ -2355,7 +2435,9 @@ function ReportsPanels({
           }
         />
       </CollapsibleSection>
+      )}
 
+      {shown.outcome && (
       <CollapsibleSection compact title="Outcome" badge={filtered.length} subtitle={selectionSummary}>
         <SegmentViews
           segments={OUTCOMES.map((o) => ({ key: o, count: outcomeCounts[o], ...OUTCOME_SEG[o] }))}
@@ -2368,7 +2450,9 @@ function ReportsPanels({
           }
         />
       </CollapsibleSection>
+      )}
 
+      {shown.city && (
       <CollapsibleSection compact title="City wise Analysis" badge={filtered.length} subtitle={selectionSummary}>
         <div className="flex flex-wrap gap-x-3 gap-y-0.5 mb-1.5 text-[0.625rem]">
           <span className="inline-flex items-center gap-1"><span className="h-2 w-2 rounded-full bg-yellow-400" />Single Visit</span>
@@ -2439,6 +2523,7 @@ function ReportsPanels({
           )}
         </dl>
       </CollapsibleSection>
+      )}
     </div>
   );
 }
@@ -3025,9 +3110,11 @@ function Planner({
         </div>
       ) : (
         <>
-          {/* Phone: calendar, day, lists. Wide screen: calendar and lists on the left, the day on the right. */}
-          <div className="grid items-start gap-3 md:grid-cols-[19rem_minmax(0,1fr)] md:grid-rows-[auto_1fr] lg:grid-cols-[23rem_minmax(0,1fr)]">
-            <section aria-label="Calendar" className="overflow-hidden rounded-2xl border bg-card md:col-start-1 md:row-start-1">
+          {/* Narrow: calendar, day, lists. Wide: calendar and lists on the left, the day on the right.
+              Decided by the room there is here, which depends on the side panel too. */}
+          <div className="@container">
+          <div className="grid items-start gap-3 @[40rem]:grid-cols-[19rem_minmax(0,1fr)] @[40rem]:grid-rows-[auto_1fr] @[56rem]:grid-cols-[23rem_minmax(0,1fr)]">
+            <section aria-label="Calendar" className="overflow-hidden rounded-2xl border bg-card @[40rem]:col-start-1 @[40rem]:row-start-1">
               <div className="p-2">
                 <PlanDaysContext.Provider value={planDays}>
                   <Calendar
@@ -3078,7 +3165,7 @@ function Planner({
             <section
               ref={dayRef}
               aria-label="Selected day"
-              className="scroll-mt-20 rounded-2xl border bg-card md:col-start-2 md:row-span-2 md:row-start-1"
+              className="scroll-mt-20 rounded-2xl border bg-card @[40rem]:col-start-2 @[40rem]:row-span-2 @[40rem]:row-start-1"
             >
               <div className="flex flex-wrap items-start justify-between gap-2 border-b px-4 py-3">
                 <div className="min-w-0">
@@ -3267,7 +3354,7 @@ function Planner({
               </div>
             </section>
 
-            <div className="space-y-3 md:col-start-1 md:row-start-2">
+            <div className="space-y-3 @[40rem]:col-start-1 @[40rem]:row-start-2">
               <section className="rounded-2xl border bg-card p-3">
                 <h3 className="text-sm font-semibold">Next 5 planned meetings</h3>
                 {upcomingPlans.length === 0 ? (
@@ -3328,6 +3415,7 @@ function Planner({
                 </section>
               )}
             </div>
+          </div>
           </div>
 
           {/* Shop already planned within the next 7 days */}
@@ -3415,10 +3503,13 @@ function mergeShop(existing: Retailer, incoming: Retailer): Retailer {
 
 function ImportSummaryDialog({
   preview,
+  hidden,
   onCancel,
   onConfirm,
 }: {
   preview: ImportPreview | null;
+  /** Out of the way while the PIN is being asked. */
+  hidden: boolean;
   onCancel: () => void;
   onConfirm: () => void;
 }) {
@@ -3434,7 +3525,7 @@ function ImportSummaryDialog({
       ]
     : [];
   return (
-    <Dialog open={!!preview} onOpenChange={(o) => !o && onCancel()}>
+    <Dialog open={!!preview && !hidden} onOpenChange={(o) => !o && onCancel()}>
       <DialogContent className="w-[calc(100%-1rem)] max-w-sm rounded-xl">
         <DialogHeader>
           <DialogTitle className="break-all">Import {preview?.fileName}?</DialogTitle>
@@ -3529,117 +3620,6 @@ function DuplicatesDialog({
   );
 }
 
-const MAX_PIN_ATTEMPTS = 3;
-
-/** Asks for a Super User PIN twice in a row (the same Super User both times) before calling onConfirmed. */
-function SuperUserPinDialog({
-  open,
-  title,
-  description,
-  steps = 2,
-  confirmLabel = "Delete",
-  onCancel,
-  onConfirmed,
-}: {
-  open: boolean;
-  title: string;
-  description: string;
-  /** How many times the PIN is asked: 2 (default, same Super User both times) or 1. */
-  steps?: 1 | 2;
-  confirmLabel?: string;
-  onCancel: () => void;
-  onConfirmed: () => void;
-}) {
-  const [step, setStep] = useState<1 | 2>(1);
-  const [pin, setPin] = useState("");
-  const [firstMatch, setFirstMatch] = useState<string | null>(null);
-  const [error, setError] = useState("");
-  const [attempts, setAttempts] = useState(0);
-  const [busy, setBusy] = useState(false);
-
-  useEffect(() => {
-    if (open) return;
-    setStep(1);
-    setPin("");
-    setFirstMatch(null);
-    setError("");
-    setAttempts(0);
-  }, [open]);
-
-  const submit = async () => {
-    if (busy) return;
-    setBusy(true);
-    const match = await matchSuperUserPin(pin, store.getSettings().pinHash);
-    setBusy(false);
-    const ok = match !== null && (step === 1 || match === firstMatch);
-    if (!ok) {
-      const used = attempts + 1;
-      if (used >= MAX_PIN_ATTEMPTS) {
-        toast.error("Too many wrong PIN attempts. Nothing was deleted.");
-        onCancel();
-        return;
-      }
-      setAttempts(used);
-      setPin("");
-      setError(
-        step === 2 && match !== null
-          ? "That PIN belongs to a different Super User. Use the same one."
-          : `Wrong Super User PIN. ${MAX_PIN_ATTEMPTS - used} attempt${MAX_PIN_ATTEMPTS - used === 1 ? "" : "s"} left.`
-      );
-      return;
-    }
-    setError("");
-    setPin("");
-    if (step === 1 && steps === 2) {
-      setFirstMatch(match);
-      setStep(2);
-    } else {
-      onConfirmed();
-    }
-  };
-
-  return (
-    <Dialog open={open} onOpenChange={(o) => !o && onCancel()}>
-      <DialogContent className="w-[calc(100%-1rem)] max-w-sm rounded-xl">
-        <DialogHeader>
-          <DialogTitle>{title}</DialogTitle>
-        </DialogHeader>
-        <p className="text-sm text-muted-foreground">{description}</p>
-        <div className="space-y-2">
-          <Label htmlFor="su-pin" className="text-xs">
-            {steps === 1
-              ? "Enter Super User PIN To Confirm"
-              : step === 1
-                ? "Step 1 of 2 - Enter Super User PIN"
-                : "Step 2 of 2 - Enter Super User PIN Again To Confirm"}
-          </Label>
-          <Input
-            key={step}
-            id="su-pin"
-            type="password"
-            inputMode="numeric"
-            autoComplete="off"
-            autoFocus
-            maxLength={4}
-            value={pin}
-            onChange={(e) => setPin(e.target.value.replace(/\D/g, "").slice(0, 4))}
-            onKeyDown={(e) => { if (e.key === "Enter" && pin.length === 4) void submit(); }}
-            placeholder="4-digit PIN"
-            className="text-center tracking-[0.5em]"
-          />
-          {error && <p className="text-xs text-destructive">{error}</p>}
-        </div>
-        <DialogFooter className="gap-2 sm:gap-2">
-          <Button variant="outline" onClick={onCancel}>Cancel</Button>
-          <Button variant={step === 2 || steps === 1 ? "destructive" : "default"} disabled={pin.length !== 4 || busy} onClick={() => void submit()}>
-            {step === 2 || steps === 1 ? confirmLabel : "Continue"}
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
-  );
-}
-
 /** Column widths shared by the Retailers header and its rows on desktop. */
 const RETAILER_ROW =
   "grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 lg:grid-cols-[minmax(0,1.5fr)_minmax(0,1.4fr)_2.5rem_minmax(0,1fr)_7rem_9rem_4.5rem]";
@@ -3660,11 +3640,17 @@ function Retailers({
   const isPrivileged = !currentUser || !isScopedRole(currentUser.role);
   const canBulkDelete = allowed("retailer.bulkDelete");
   const canShift = allowed("retailer.assignSalesman");
+  const canAdd = allowed("retailer.create");
+  const canEditShop = allowed("retailer.edit");
+  const canDeleteShop = allowed("retailer.delete");
+  const canImport = allowed("retailer.import");
   const [selectMode, setSelectMode] = useState(false);
   const [selected, setSelected] = useState<string[]>([]);
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [shiftOpen, setShiftOpen] = useState(false);
   const [importPreview, setImportPreview] = useState<ImportPreview | null>(null);
+  /** "Yes, import" was tapped: a Super User PIN is needed before anything is saved. */
+  const [importPin, setImportPin] = useState(false);
   const [dupOpen, setDupOpen] = useState(false);
   const canSeeAddedBy = (r: Retailer) => isPrivileged || r.addedByUserId === currentUser?.id;
   const [open, setOpen] = useState(false);
@@ -3676,7 +3662,7 @@ function Retailers({
   const sortedSalesmen = [...salesmen].sort((a, b) => a.name.localeCompare(b.name));
   const salesmanName = (id?: string) => sortedSalesmen.find((s) => s.id === id)?.name;
 
-  const filtered = retailers
+  const searched = retailers
     .filter((r) =>
       salesmanFilter === "all"
         ? true
@@ -3685,6 +3671,13 @@ function Retailers({
           : r.salesmanId === salesmanFilter
     )
     .filter((r) => [r.name, r.city, r.area, r.owner].some((s) => (s || "").toLowerCase().includes(q.toLowerCase())));
+
+  // "Added by" and "User" say who added a shop, so only people who may see that get them.
+  const [shopFilters, setShopFilters] = useState(NO_SHOP_FILTERS);
+  const appUsers = accessStore.getUsers();
+  const filtering = Object.values(shopFilters).some(Boolean);
+  const filtered = filterShops(searched, shopFilters, appUsers);
+  const filterOptions = shopFilterOptions(searched, shopFilters, appUsers);
 
   const groups = useMemo(() => {
     const out: { key: string; label: string; items: Retailer[] }[] = [];
@@ -3698,9 +3691,15 @@ function Retailers({
     return out;
   }, [filtered, salesmen]);
 
+  // Salesman sections start closed, and start open while the shops are filtered, so the matches are in view.
+  // `openGroups` holds the sections the user has tapped away from that starting state.
   const [openGroups, setOpenGroups] = useState<string[]>([]);
   const toggleGroup = (k: string) =>
     setOpenGroups((prev) => (prev.includes(k) ? prev.filter((x) => x !== k) : [...prev, k]));
+  const changeShopFilters = (next: typeof NO_SHOP_FILTERS) => {
+    setShopFilters(next);
+    setOpenGroups([]);
+  };
 
   const visitsOf = (ids: Set<string>) => store.getVisits().filter((v) => ids.has(v.retailerId)).length;
   const keptVisitsWarning = (n: number) =>
@@ -3762,59 +3761,64 @@ function Retailers({
 
   const fileRef = useRef<HTMLInputElement>(null);
 
+  const [importHelp, setImportHelp] = useState(false);
+  /** A chosen file waiting for "Ignore and Import" because headings are missing. */
+  const [incomplete, setIncomplete] = useState<{ name: string; missing: { id: string; label: string }[]; rows: Record<string, unknown>[] } | null>(null);
+
   const importFile = async (file: File) => {
     try {
       const XLSX = await import("xlsx");
       const wb = XLSX.read(await file.arrayBuffer(), { type: "array" });
       const sheet = wb.Sheets[wb.SheetNames[0]];
       const rows = XLSX.utils.sheet_to_json<Record<string, unknown>>(sheet, { defval: "" });
-      const pick = (row: Record<string, unknown>, keys: string[]) => {
-        const entry = Object.entries(row).find(([k]) =>
-          keys.includes(k.trim().toLowerCase().replace(/[\s_]+/g, ""))
-        );
-        return entry ? String(entry[1] ?? "").trim() : "";
-      };
-      const salesmanByName = new Map(salesmen.map((s) => [s.name.trim().toLowerCase(), s.id]));
-      const imported: Retailer[] = [];
-      rows.forEach((row) => {
-        const name = pick(row, ["name", "shop", "shopname", "retailer", "retailername"]);
-        if (!name) return;
-        const cat = pick(row, ["category", "cat"]).toUpperCase();
-        const sm = pick(row, ["salesman", "salesmanname"]).toLowerCase();
-        imported.push({
-          id: uid(),
-          name,
-          owner: pick(row, ["owner", "ownername"]),
-          city: pick(row, ["city"]),
-          area: pick(row, ["area", "areaname", "locality", "zone", "sector"]),
-          phone: pick(row, ["phone", "mobile", "contact", "phoneno", "mobileno"]),
-          address: pick(row, ["address"]),
-          notes: pick(row, ["notes", "note", "remarks"]),
-          category: (SHOP_CATEGORIES as readonly string[]).includes(cat) ? (cat as ShopCategory) : undefined,
-          salesmanId: salesmanByName.get(sm),
-          addedByUserId: currentUser?.id,
-          addedByName: currentUser?.name,
-        });
-      });
-      if (!imported.length) return toast.error("No rows found. Include a 'Name' column.");
-
-      // Flag shops whose name matches an existing shop (or an earlier row in the file).
-      const existingByKey = new Map<string, string>();
-      retailers.forEach((r) => { const k = shopNameKey(r.name); if (!existingByKey.has(k)) existingByKey.set(k, r.id); });
-      const firstInFile = new Map<string, string>();
-      let matchExisting = 0;
-      let matchInFile = 0;
-      imported.forEach((item) => {
-        const k = shopNameKey(item.name);
-        const existing = existingByKey.get(k);
-        if (existing) { item.duplicateOf = existing; matchExisting++; }
-        else if (firstInFile.has(k)) { item.duplicateOf = firstInFile.get(k); matchInFile++; }
-        else firstInFile.set(k, item.id);
-      });
-      setImportPreview({ fileName: file.name, rowCount: rows.length, skipped: rows.length - imported.length, items: imported, matchExisting, matchInFile });
+      const headings = XLSX.utils.sheet_to_json<unknown[]>(sheet, { header: 1 })[0] ?? [];
+      const missing = missingColumns(headings);
+      if (missing.length) return setIncomplete({ name: file.name, missing, rows });
+      prepareImport(file.name, rows);
     } catch {
       toast.error("Could not read that file. Use a .csv or .xlsx file.");
     }
+  };
+
+  const prepareImport = (fileName: string, rows: Record<string, unknown>[]) => {
+    const salesmanByName = new Map(salesmen.map((s) => [s.name.trim().toLowerCase(), s.id]));
+    const imported: Retailer[] = [];
+    rows.forEach((row) => {
+      const name = cellOf(row, "name");
+      if (!name) return;
+      const cat = cellOf(row, "category").toUpperCase();
+      const sm = cellOf(row, "salesman").toLowerCase();
+      imported.push({
+        id: uid(),
+        name,
+        owner: cellOf(row, "owner"),
+        city: cellOf(row, "city"),
+        area: cellOf(row, "area"),
+        phone: cellOf(row, "phone"),
+        address: cellOf(row, "address"),
+        notes: cellOf(row, "notes"),
+        category: (SHOP_CATEGORIES as readonly string[]).includes(cat) ? (cat as ShopCategory) : undefined,
+        salesmanId: salesmanByName.get(sm),
+        addedByUserId: currentUser?.id,
+        addedByName: currentUser?.name,
+      });
+    });
+    if (!imported.length) return toast.error("No rows found. Include a 'Name' column.");
+
+    // Flag shops whose name matches an existing shop (or an earlier row in the file).
+    const existingByKey = new Map<string, string>();
+    retailers.forEach((r) => { const k = shopNameKey(r.name); if (!existingByKey.has(k)) existingByKey.set(k, r.id); });
+    const firstInFile = new Map<string, string>();
+    let matchExisting = 0;
+    let matchInFile = 0;
+    imported.forEach((item) => {
+      const k = shopNameKey(item.name);
+      const existing = existingByKey.get(k);
+      if (existing) { item.duplicateOf = existing; matchExisting++; }
+      else if (firstInFile.has(k)) { item.duplicateOf = firstInFile.get(k); matchInFile++; }
+      else firstInFile.set(k, item.id);
+    });
+    setImportPreview({ fileName, rowCount: rows.length, skipped: rows.length - imported.length, items: imported, matchExisting, matchInFile });
   };
 
   const confirmImport = () => {
@@ -3896,18 +3900,19 @@ function Retailers({
               <span className="hidden sm:inline">{selectMode ? "Cancel" : "Select"}</span>
             </Button>
           )}
-          <Button size="sm" className="min-h-10 px-2.5 sm:px-3" variant="outline" onClick={() => fileRef.current?.click()}>
-            <Upload className="w-4 h-4 sm:mr-1" /> <span className="hidden sm:inline">Import</span>
-          </Button>
-          <Dialog open={open} onOpenChange={setOpen}>
-            <DialogTrigger asChild><Button size="sm" className="min-h-10"><Plus className="w-4 h-4 mr-1" /> Add</Button></DialogTrigger>
-            <RetailerDialog salesmen={sortedSalesmen} currentUser={currentUser} onSaved={() => { refresh(); setOpen(false); }} />
-          </Dialog>
+          {canImport && (
+            <Button size="sm" className="min-h-10 px-2.5 sm:px-3" variant="outline" aria-label="Import" onClick={() => setImportHelp(true)}>
+              <Upload className="w-4 h-4 sm:mr-1" /> <span className="hidden sm:inline">Import</span>
+            </Button>
+          )}
+          {canAdd && (
+            <Dialog open={open} onOpenChange={setOpen}>
+              <DialogTrigger asChild><Button size="sm" className="min-h-10"><Plus className="w-4 h-4 mr-1" /> Add</Button></DialogTrigger>
+              <RetailerDialog salesmen={sortedSalesmen} currentUser={currentUser} canAssign={canShift} onSaved={() => { refresh(); setOpen(false); }} />
+            </Dialog>
+          )}
         </div>
       </div>
-      <p className="text-[0.625rem] text-muted-foreground -mt-2">
-        Import columns: Name, Owner, City, Area, Phone, Address, Category, Salesman, Notes
-      </p>
 
       {dupPairs.length > 0 && (
         <button
@@ -3923,7 +3928,37 @@ function Retailers({
         </button>
       )}
 
-      <ImportSummaryDialog preview={importPreview} onCancel={() => setImportPreview(null)} onConfirm={confirmImport} />
+      <ImportHelpDialog
+        open={importHelp}
+        onCancel={() => setImportHelp(false)}
+        onNext={() => {
+          setImportHelp(false);
+          fileRef.current?.click();
+        }}
+      />
+      <IncompleteImportDialog
+        file={incomplete}
+        onCancel={() => setIncomplete(null)}
+        onIgnore={() => {
+          if (incomplete) prepareImport(incomplete.name, incomplete.rows);
+          setIncomplete(null);
+        }}
+      />
+      <ImportSummaryDialog preview={importPreview} hidden={importPin} onCancel={() => setImportPreview(null)} onConfirm={() => setImportPin(true)} />
+      <SuperUserPinDialog
+        open={importPin}
+        steps={1}
+        destructive={false}
+        confirmLabel="Import"
+        giveUpMessage="Nothing was imported."
+        title={`Import ${importPreview?.items.length ?? 0} shop${importPreview?.items.length === 1 ? "" : "s"}?`}
+        description="A Super User's PIN is needed before the shops are saved."
+        onCancel={() => setImportPin(false)}
+        onConfirmed={() => {
+          setImportPin(false);
+          confirmImport();
+        }}
+      />
       <DuplicatesDialog
         open={dupOpen}
         pairs={dupPairs}
@@ -3944,6 +3979,17 @@ function Retailers({
           {sortedSalesmen.map((s) => <SelectItem key={s.id} value={s.id}>{s.name}</SelectItem>)}
         </SelectContent>
       </Select>
+
+      <ShopFilterBar
+        filters={shopFilters}
+        options={filterOptions}
+        users={appUsers}
+        showPeople={isPrivileged}
+        shown={filtered.length}
+        total={retailers.length}
+        onChange={(key: ShopFilterKey, value) => changeShopFilters({ ...shopFilters, [key]: value })}
+        onClear={() => changeShopFilters(NO_SHOP_FILTERS)}
+      />
 
       {selectMode && (
         <div className="sticky top-16 z-10 flex flex-wrap items-center gap-x-3 gap-y-2 rounded-xl border bg-card p-2.5 shadow-sm">
@@ -4028,22 +4074,22 @@ function Retailers({
           </span>
           <p className="text-sm font-medium">{retailers.length ? "No matches" : "No retailers yet"}</p>
           <p className="text-xs text-muted-foreground mt-1">
-            {retailers.length ? "Try a different search or filter." : "Tap \"Add\" above to add your first retailer."}
+            {retailers.length ? "Try a different search or filter." : canAdd ? "Tap \"Add\" above to add your first retailer." : "Shops appear here once they are added."}
           </p>
         </div>
       ) : (
         <div className="overflow-hidden rounded-xl border bg-card">
           <div className={`${RETAILER_ROW} hidden border-b bg-muted/40 px-3 py-1.5 text-[0.6875rem] font-medium text-muted-foreground lg:grid`}>
-            <span>Shop</span>
+            <span className="flex gap-1.5"><span className="min-w-7 shrink-0 text-right text-[0.6875rem] tabular-nums text-muted-foreground">#</span>Shop</span>
             <span>City · Area</span>
             <span>Cat.</span>
             <span>Owner</span>
             <span>Phone</span>
             <span>Salesman</span>
-            <span className="justify-self-end">Edit</span>
+            <span className="justify-self-end">{canEditShop || canDeleteShop ? "Edit" : ""}</span>
           </div>
           {groups.map((g) => {
-            const isOpen = openGroups.includes(g.key);
+            const isOpen = openGroups.includes(g.key) !== filtering;
             const groupIds = g.items.map((r) => r.id);
             const groupSelected = groupIds.filter((id) => selectedIds.includes(id)).length;
             return (
@@ -4076,7 +4122,7 @@ function Retailers({
 
                 {isOpen && (
                   <ul className="divide-y border-t">
-                    {g.items.map((r) => (
+                    {g.items.map((r, i) => (
                       <li key={r.id} className="px-3 py-2 transition-colors hover:bg-muted/40">
                         <div className={RETAILER_ROW}>
                           <div className="order-1 flex min-w-0 items-center gap-1.5">
@@ -4088,6 +4134,7 @@ function Retailers({
                                 onCheckedChange={() => toggleOne(r.id)}
                               />
                             )}
+                            <span className="min-w-7 shrink-0 text-right text-[0.6875rem] tabular-nums text-muted-foreground">{i + 1}.</span>
                             <span className="truncate text-sm font-medium" title={r.name}>{r.name}</span>
                             {isDupCopy(r) && (
                               <button
@@ -4111,7 +4158,7 @@ function Retailers({
                           </div>
 
                           <div className="order-5 col-span-2 min-w-0 lg:order-6 lg:col-span-1">
-                            <Select value={r.salesmanId ?? "none"} onValueChange={(v) => assign(r.id, v)}>
+                            <Select value={r.salesmanId ?? "none"} onValueChange={(v) => assign(r.id, v)} disabled={!canShift}>
                               <SelectTrigger className="h-8 w-full text-xs" aria-label={`Salesman for ${r.name}`}><SelectValue placeholder="Unassigned" /></SelectTrigger>
                               <SelectContent>
                                 <SelectItem value="none">Unassigned</SelectItem>
@@ -4121,17 +4168,21 @@ function Retailers({
                           </div>
 
                           <div className="order-2 flex shrink-0 items-center gap-1 justify-self-end lg:order-7">
-                            <Dialog open={editing?.id === r.id} onOpenChange={(o) => setEditing(o ? r : null)}>
-                              <DialogTrigger asChild>
-                                <Button variant="ghost" size="icon" className="h-8 w-8 shrink-0" aria-label={`Edit ${r.name}`}><Pencil className="w-4 h-4 text-muted-foreground" /></Button>
-                              </DialogTrigger>
-                              {editing?.id === r.id && (
-                                <RetailerDialog salesmen={sortedSalesmen} currentUser={currentUser} initial={r} onSaved={() => { refresh(); setEditing(null); }} />
-                              )}
-                            </Dialog>
-                            <Button variant="ghost" size="icon" className="h-8 w-8 shrink-0" onClick={() => remove(r.id)} aria-label={`Delete ${r.name}`}>
-                              <Trash2 className="w-4 h-4 text-destructive" />
-                            </Button>
+                            {canEditShop && (
+                              <Dialog open={editing?.id === r.id} onOpenChange={(o) => setEditing(o ? r : null)}>
+                                <DialogTrigger asChild>
+                                  <Button variant="ghost" size="icon" className="h-8 w-8 shrink-0" aria-label={`Edit ${r.name}`}><Pencil className="w-4 h-4 text-muted-foreground" /></Button>
+                                </DialogTrigger>
+                                {editing?.id === r.id && (
+                                  <RetailerDialog salesmen={sortedSalesmen} currentUser={currentUser} canAssign={canShift} initial={r} onSaved={() => { refresh(); setEditing(null); }} />
+                                )}
+                              </Dialog>
+                            )}
+                            {canDeleteShop && (
+                              <Button variant="ghost" size="icon" className="h-8 w-8 shrink-0" onClick={() => remove(r.id)} aria-label={`Delete ${r.name}`}>
+                                <Trash2 className="w-4 h-4 text-destructive" />
+                              </Button>
+                            )}
                           </div>
 
                           {(r.address || r.notes || (r.addedByName && canSeeAddedBy(r))) && (
@@ -4159,11 +4210,14 @@ function RetailerDialog({
   onSaved,
   initial,
   currentUser,
+  canAssign,
 }: {
   salesmen: Salesman[];
   onSaved: () => void;
   initial?: Retailer;
   currentUser?: AppUser | null;
+  /** "Assign or change salesman": without it the salesman is shown but cannot be changed. */
+  canAssign: boolean;
 }) {
   const scoped = !!currentUser && isScopedRole(currentUser.role);
   const [f, setF] = useState<Omit<Retailer, "id">>(
@@ -4217,7 +4271,11 @@ function RetailerDialog({
           </p>
         ) : (
         <Field label="Assigned salesman">
-          {salesmen.length === 0 ? (
+          {!canAssign ? (
+            <div className="flex h-9 items-center truncate rounded-md border bg-muted/40 px-3 text-sm">
+              {salesmen.find((s) => s.id === f.salesmanId)?.name ?? "Unassigned"}
+            </div>
+          ) : salesmen.length === 0 ? (
             <p className="text-xs text-muted-foreground">Add salesmen first in the Salesmen tab.</p>
           ) : (
             <Select value={f.salesmanId ?? "none"} onValueChange={(v) => setF({ ...f, salesmanId: v === "none" ? undefined : v })}>
@@ -4351,6 +4409,7 @@ function Products({
   };
 
   const canCreate = allowed("product.create");
+  const showList = allowed("module.products");
   const canEdit = (p: Product) => allowed("product.edit") || (isPrivileged === false && p.addedByUserId === currentUser?.id);
   const canDelete = (p: Product) => allowed("product.delete") || (isPrivileged === false && p.addedByUserId === currentUser?.id);
 
@@ -4399,6 +4458,9 @@ function Products({
         )}
       </div>
 
+      {!showList ? (
+        <EmptyHint text="Your access does not include the product list. Ask a Super User." />
+      ) : (<>
       <Input placeholder="Search by name, brand, SKU, material or coating..." value={q} onChange={(e) => setQ(e.target.value)} />
 
       <Select value={categoryFilter} onValueChange={setCategoryFilter}>
@@ -4519,6 +4581,7 @@ function Products({
           })}
         </ul>
       )}
+      </>)}
     </div>
   );
 }
@@ -4716,9 +4779,10 @@ function Team({
   currentUser?: AppUser | null;
   allowed: (p: string) => boolean;
 }) {
+  const canSeeShops = allowed("module.retailers");
   const canSeeSalesmen = allowed("setting.salesmen");
   const [sub, setSub] = useState<"retailers" | "salesmen">("retailers");
-  const active = canSeeSalesmen ? sub : "retailers";
+  const active = canSeeShops && canSeeSalesmen ? sub : canSeeShops ? "retailers" : canSeeSalesmen ? "salesmen" : null;
 
   const subTab = (id: "retailers" | "salesmen", label: string, count: number) => (
     <button
@@ -4737,7 +4801,7 @@ function Team({
 
   return (
     <div className="space-y-2 pt-2">
-      {canSeeSalesmen && (
+      {canSeeShops && canSeeSalesmen && (
         <div role="tablist" aria-label="Team sections" className="grid grid-cols-2 gap-1 rounded-full bg-muted p-1">
           {subTab("retailers", "Retailers", retailers.length)}
           {subTab("salesmen", "Salesmen", allSalesmen.length)}
@@ -4745,8 +4809,10 @@ function Team({
       )}
       {active === "retailers" ? (
         <Retailers retailers={retailers} salesmen={salesmen} refresh={refreshRetailers} currentUser={currentUser} allowed={allowed} />
+      ) : active === "salesmen" ? (
+        <Salesmen salesmen={allSalesmen} visits={visits} retailers={retailers} refresh={refreshSalesmen} allowed={allowed} />
       ) : (
-        <Salesmen salesmen={allSalesmen} visits={visits} retailers={retailers} refresh={refreshSalesmen} />
+        <EmptyHint text="Your access does not include the Retailers or Salesmen list. Ask a Super User." />
       )}
     </div>
   );
@@ -4762,19 +4828,26 @@ function Salesmen({
   visits,
   retailers,
   refresh,
+  allowed,
 }: {
   salesmen: Salesman[];
   visits: Visit[];
   retailers: Retailer[];
   refresh: () => void;
+  allowed: (p: string) => boolean;
 }) {
+  const canAdd = allowed("salesman.create");
+  const canRemove = allowed("salesman.delete");
+  /** "Salesman details and monthly stats": without it the list is names only. */
+  const showDetails = allowed("module.salesmen");
+  const rowClass = showDetails ? SALESMAN_ROW : "grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3";
   const [open, setOpen] = useState(false);
   const [q, setQ] = useState("");
   const [editing, setEditing] = useState<Salesman | null>(null);
 
   const sorted = [...salesmen].sort((a, b) => a.name.localeCompare(b.name));
   const filtered = sorted.filter((s) =>
-    [s.name, s.city, s.region, s.mobile].some((x) => (x || "").toLowerCase().includes(q.toLowerCase()))
+    (showDetails ? [s.name, s.city, s.region, s.mobile] : [s.name]).some((x) => (x || "").toLowerCase().includes(q.toLowerCase()))
   );
 
   const thisMonth = appMonthKey();
@@ -4799,13 +4872,15 @@ function Salesmen({
     <div className="space-y-4 pt-2">
       <div className="flex items-center justify-between">
         <h2 className="text-lg font-semibold flex items-center gap-1.5"><Users className="w-4 h-4 text-muted-foreground" /> Salesmen data</h2>
-        <Dialog open={open} onOpenChange={setOpen}>
-          <DialogTrigger asChild><Button size="sm"><Plus className="w-4 h-4 mr-1" /> Add</Button></DialogTrigger>
-          <SalesmanDialog onSaved={() => { refresh(); setOpen(false); }} />
-        </Dialog>
+        {canAdd && (
+          <Dialog open={open} onOpenChange={setOpen}>
+            <DialogTrigger asChild><Button size="sm"><Plus className="w-4 h-4 mr-1" /> Add</Button></DialogTrigger>
+            <SalesmanDialog onSaved={() => { refresh(); setOpen(false); }} />
+          </Dialog>
+        )}
       </div>
 
-      <Input placeholder="Search by name, city, region or mobile..." value={q} onChange={(e) => setQ(e.target.value)} />
+      <Input placeholder={showDetails ? "Search by name, city, region or mobile..." : "Search by name..."} value={q} onChange={(e) => setQ(e.target.value)} />
 
       {filtered.length === 0 ? (
         <div className="bg-card rounded-2xl border p-8 text-center">
@@ -4813,12 +4888,12 @@ function Salesmen({
             <Users className="w-6 h-6 text-muted-foreground" />
           </span>
           <p className="text-sm font-medium">{salesmen.length ? "No matches" : "No salesmen yet"}</p>
-          <p className="text-xs text-muted-foreground mt-1">{salesmen.length ? "Try a different search." : "Tap \"Add\" above to add your first salesman."}</p>
+          <p className="text-xs text-muted-foreground mt-1">{salesmen.length ? "Try a different search." : canAdd ? "Tap \"Add\" above to add your first salesman." : "Salesmen appear here once they are added."}</p>
         </div>
       ) : (
         <div className="overflow-hidden rounded-xl border bg-card">
-          <div className={`${SALESMAN_ROW} hidden border-b bg-muted/40 px-3 py-1.5 text-[0.6875rem] font-medium text-muted-foreground lg:grid`}>
-            <span>Salesman</span>
+          <div className={`${SALESMAN_ROW} hidden border-b bg-muted/40 px-3 py-1.5 text-[0.6875rem] font-medium text-muted-foreground ${showDetails ? "lg:grid" : ""}`}>
+            <span className="flex gap-2"><span className="min-w-7 shrink-0 text-right text-[0.6875rem] tabular-nums text-muted-foreground">#</span>Salesman</span>
             <span>City · Region</span>
             <span>Mobile</span>
             <span className="text-right">Retailers</span>
@@ -4828,16 +4903,18 @@ function Salesmen({
             <span className="justify-self-end">Edit</span>
           </div>
           <ul className="divide-y">
-            {filtered.map((s) => {
+            {filtered.map((s, i) => {
               const stats = statsFor(s);
               const tone = stats.successRate === null ? "" : stats.successRate >= 50 ? "text-emerald-700 dark:text-emerald-300" : "text-amber-700 dark:text-amber-300";
               return (
                 <li key={s.id} className="px-3 py-2 transition-colors hover:bg-muted/40">
-                  <div className={SALESMAN_ROW}>
+                  <div className={rowClass}>
                     <div className="order-1 flex min-w-0 items-center gap-2">
+                      <span className="min-w-7 shrink-0 text-right text-[0.6875rem] tabular-nums text-muted-foreground">{i + 1}.</span>
                       <InitialAvatar name={s.name} className="h-6 w-6 shrink-0 text-[0.625rem]" />
                       <span className="truncate text-sm font-medium" title={s.name}>{s.name}</span>
                     </div>
+                    {showDetails && (<>
                     <span className="order-3 col-span-2 flex min-w-0 items-center gap-1 text-[0.6875rem] text-muted-foreground lg:order-2 lg:col-span-1">
                       <MapPin className="h-3 w-3 shrink-0" />
                       <span className="truncate">{[normalizeCity(s.city || ""), s.region].filter(Boolean).join(" · ") || "No city"}</span>
@@ -4852,9 +4929,11 @@ function Salesmen({
                       <span className="lg:order-6 lg:text-right"><b className={tone || "text-foreground"}>{stats.successRate === null ? "—" : `${stats.successRate}%`}</b><span className="lg:hidden"> success</span></span>
                       <span className="lg:order-7 lg:text-right"><b className="text-foreground">{stats.satisfaction === null ? "—" : `${stats.satisfaction}%`}</b><span className="lg:hidden"> satisfaction</span></span>
                     </div>
+                    </>)}
                     <div className="order-2 flex shrink-0 items-center gap-1 justify-self-end lg:order-8">
-                      <Button variant="ghost" size="icon" className="h-8 w-8" aria-label={`Edit ${s.name}`} onClick={() => setEditing(s)}><Pencil className="w-4 h-4 text-muted-foreground" /></Button>
-                      <Button variant="ghost" size="icon" className="h-8 w-8" aria-label={`Delete ${s.name}`} onClick={() => remove(s.id)}><Trash2 className="w-4 h-4 text-muted-foreground" /></Button>
+                      {/* Editing shows the details, so it goes with them. */}
+                      {showDetails && <Button variant="ghost" size="icon" className="h-8 w-8" aria-label={`Edit ${s.name}`} onClick={() => setEditing(s)}><Pencil className="w-4 h-4 text-muted-foreground" /></Button>}
+                      {canRemove && <Button variant="ghost" size="icon" className="h-8 w-8" aria-label={`Delete ${s.name}`} onClick={() => remove(s.id)}><Trash2 className="w-4 h-4 text-muted-foreground" /></Button>}
                     </div>
                   </div>
                 </li>
@@ -5012,7 +5091,8 @@ const THEME_GROUPS = [
 
 const CLASSIC_VALUE = "classic";
 
-function ThemePanel() {
+/** `canTheme` off: only View & Text Size, which everyone may set for themselves. */
+function ThemePanel({ canTheme }: { canTheme: boolean }) {
   const userId = accessStore.getCurrentUserId();
   const [theme, setLocalTheme] = useState<AppTheme>(defaultTheme);
   const [themeGroup, setThemeGroup] = useState<string>("all");
@@ -5044,10 +5124,10 @@ function ThemePanel() {
           <ChevronDown className={`w-4 h-4 shrink-0 transition-transform ${open ? "rotate-180" : ""}`} />
           <span className="min-w-0">
             <span className="block text-sm font-semibold text-current">Appearance</span>
-            <span className="block text-[0.6875rem] opacity-85">Your own theme &amp; icon pack — independent of other users</span>
+            <span className="block text-[0.6875rem] opacity-85">{canTheme ? "Your own theme & icon pack — independent of other users" : "Your own view & text size"}</span>
           </span>
         </button>
-        {open && (
+        {open && canTheme && (
           <Button
             size="sm"
             variant="ghost"
@@ -5061,6 +5141,7 @@ function ThemePanel() {
 
       {open && (
       <div className="p-4 space-y-4">
+        {canTheme && (<>
         <div className="space-y-2">
           <div className="flex items-center justify-between gap-2">
             <Label className="text-xs font-medium">Theme</Label>
@@ -5151,7 +5232,11 @@ function ThemePanel() {
           <ColorPicker label="Ticket / token" value={theme.card} onChange={(v) => update({ card: v })} allowNoFill />
           <ColorPicker label="Font" value={theme.font} onChange={(v) => update({ font: v })} />
         </div>
+        </>)}
 
+        <DisplayPanel />
+
+        {canTheme && (
         <div className="rounded-xl border overflow-hidden">
           <div className="ov-toolbar px-3 py-2 text-xs font-semibold">Live preview</div>
           <div className="p-3 bg-background space-y-2">
@@ -5172,6 +5257,7 @@ function ThemePanel() {
             </div>
           </div>
         </div>
+        )}
       </div>
       )}
     </section>
@@ -5272,7 +5358,6 @@ function ChoiceRow<T extends string>({
 
 function DisplayPanel() {
   const userId = accessStore.getCurrentUserId();
-  const [open, setOpen] = useState(false);
   const [prefs, setPrefs] = useState<DisplayPrefs>(defaultDisplay);
 
   useEffect(() => {
@@ -5280,36 +5365,35 @@ function DisplayPanel() {
   }, [userId]);
 
   const update = (patch: Partial<DisplayPrefs>) => {
-    const next = { ...prefs, ...patch };
+    // Read afresh: the side panel's arrow saves here too.
+    const next = { ...getDisplay(userId), ...patch };
     setPrefs(next);
     setDisplay(userId, next);
   };
 
   return (
-    <section className="bg-card border rounded-2xl p-4 space-y-3">
+    <div className="rounded-xl border p-3 space-y-3">
       <div className="flex items-center justify-between gap-2">
-        <button type="button" onClick={() => setOpen((o) => !o)} aria-expanded={open} className="flex min-w-0 flex-1 items-center gap-2 text-left">
+        <div className="flex min-w-0 items-center gap-2">
           <ALargeSmall className="w-4 h-4 shrink-0 text-muted-foreground" />
           <span className="min-w-0">
-            <span className="block text-sm font-semibold">View &amp; Text Size</span>
+            <span className="block text-xs font-semibold">View &amp; Text Size</span>
             <span className="block text-[0.6875rem] text-muted-foreground">Your own choice, saved on this device</span>
           </span>
-          <ChevronDown className={`ml-auto w-4 h-4 shrink-0 transition-transform ${open ? "rotate-180" : ""}`} />
-        </button>
-        {open && (
-          <Button size="sm" variant="outline" className="h-8 text-xs" onClick={() => update(defaultDisplay)}>
-            <RotateCcw className="mr-1 h-3.5 w-3.5" /> Reset
-          </Button>
-        )}
+        </div>
+        <Button size="sm" variant="outline" className="h-8 text-xs" onClick={() => update({ ...defaultDisplay, panel: undefined })}>
+          <RotateCcw className="mr-1 h-3.5 w-3.5" /> Reset
+        </Button>
       </div>
-      {open && (
-        <>
-          <ChoiceRow label="App view" options={APP_VIEWS} value={prefs.view} onChange={(view) => update({ view })} />
-          <ChoiceRow label="Font" options={APP_FONTS} value={prefs.font} onChange={(font) => update({ font })} />
-          <ChoiceRow label="Text size" options={TEXT_SIZES} value={prefs.textSize} onChange={(textSize) => update({ textSize })} />
-        </>
-      )}
-    </section>
+      <ChoiceRow label="App view" options={APP_VIEWS} value={prefs.view} onChange={(view) => update({ view })} />
+      <ChoiceRow label="Font" options={APP_FONTS} value={prefs.font} onChange={(font) => update({ font })} />
+      <ChoiceRow label="Text size" options={TEXT_SIZES} value={prefs.textSize} onChange={(textSize) => update({ textSize })} />
+      <div className="space-y-1.5">
+        {/* A picked size also sets the side panel: Small is icons only, the others show names. */}
+        <ChoiceRow label="Menu size" options={MENU_SIZES} value={prefs.menuSize} onChange={(menuSize) => update({ menuSize, panel: menuSize === "small" ? "icons" : "names" })} />
+        <p className="text-[0.6875rem] text-muted-foreground">Small: icons only. Medium: icons and names. Large: bigger icons and names.</p>
+      </div>
+    </div>
   );
 }
 
@@ -5391,13 +5475,9 @@ function SettingsPanel({
         <AccessControl currentUser={currentUser} onChanged={onAccessChanged} />
       </section>
 
-      <DisplayPanel />
-
-      <Documents />
-
       {currentUser?.role === "Super Admin" && <SystemMonitor />}
 
-      {allow("setting.theme") && <ThemePanel />}
+      <ThemePanel canTheme={allow("setting.theme")} />
 
       {allow("setting.recentVisits") && (
         <section className="bg-card border rounded-2xl p-4 space-y-3">
@@ -5472,6 +5552,10 @@ function SettingsPanel({
       </section>
       )}
 
+      {/* Restoring replaces data and accounts, so Super Users only. */}
+      {(!hasUsers || currentUser?.role === "Super Admin") && <BackupRestore />}
+
+      <Documents allowed={allow} />
 
       <p className="text-[0.625rem] text-center text-muted-foreground pt-2">OptiVisit · data stored locally on this device · all dates and times in PKT (GMT+5)</p>
     </div>
@@ -5792,6 +5876,7 @@ function VisitsTab({
           visitCounts={visitCounts}
           countPeriodLabel={countPeriodLabel}
           canDelete={canDeleteVisit}
+          canExport={allowed("report.export")}
         />
       )}
     </div>
@@ -6035,7 +6120,7 @@ function SalesmanVisitLog({
           <span className="lg:hidden">·</span>
           <div className="min-w-0 lg:order-3">
             <div className="truncate" title="Assigned salesman">{salesmanName}</div>
-            {lastBy && <div className="hidden truncate text-[0.625rem] lg:block">Last visit by {lastBy}</div>}
+            {lastBy && <div className="hidden text-[0.625rem] lg:block">Last visit by {lastBy}</div>}
           </div>
         </div>
         <div className="order-6 col-span-full flex min-w-0 items-center gap-1.5 text-[0.6875rem] text-muted-foreground lg:contents">

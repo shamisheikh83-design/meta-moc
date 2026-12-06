@@ -162,7 +162,7 @@ export function PinGate({ onUnlock }: { onUnlock: () => void }) {
             }
             const user = await signIn(userId.trim(), pin);
             if (user) {
-              startSession(user.id, remember, rememberDays);
+              startSession(user.id, remember, rememberDays, user.logoutAt);
               onUnlock();
             } else {
               setError("That User ID or PIN is not correct.");

@@ -1,4 +1,4 @@
-// Display preferences: app view (spacing), font and text size.
+// Display preferences: app view (spacing), font, text size and menu size.
 // Open to every user, kept per user on this device only, so a phone and a desktop can differ.
 
 export const APP_VIEWS = [
@@ -21,13 +21,32 @@ export const TEXT_SIZES = [
   { id: "xlarge", label: "Extra large", root: "125%" },
 ] as const;
 
+/** Size of the main menu: the phone's bottom bar and the side panel on bigger screens. */
+export const MENU_SIZES = [
+  { id: "small", label: "Small" },
+  { id: "medium", label: "Medium" },
+  { id: "large", label: "Large" },
+] as const;
+
+export type MenuSize = (typeof MENU_SIZES)[number]["id"];
+
 export type DisplayPrefs = {
   view: (typeof APP_VIEWS)[number]["id"];
   font: (typeof APP_FONTS)[number]["id"];
   textSize: (typeof TEXT_SIZES)[number]["id"];
+  menuSize: MenuSize;
+  /** Side panel: set by its arrow or by picking a menu size. Unset: it depends on the screen. */
+  panel?: "icons" | "names";
 };
 
-export const defaultDisplay: DisplayPrefs = { view: "standard", font: "default", textSize: "default" };
+export const defaultDisplay: DisplayPrefs = { view: "standard", font: "default", textSize: "default", menuSize: "medium" };
+
+/** Until the user has picked, tablets and small screens start with icons only, to leave room for the page. */
+export const panelShowsNames = (prefs: DisplayPrefs, roomy: boolean) =>
+  prefs.panel ? prefs.panel === "names" : roomy && prefs.menuSize !== "small";
+
+/** Fired on `window`, with the preferences as detail, whenever they are applied. */
+export const DISPLAY_EVENT = "ov-display";
 
 const storageKey = (userId?: string | null) => `ov_display_${userId || "owner"}`;
 
@@ -52,6 +71,8 @@ export function applyDisplay(prefs: DisplayPrefs) {
   // Tailwind derives every padding, gap and control height from --spacing.
   set("--spacing", APP_VIEWS.find((v) => v.id === prefs.view)?.spacing);
   set("--ov-font", APP_FONTS.find((f) => f.id === prefs.font)?.stack);
+  // The menu is drawn by React, so it is told rather than styled.
+  window.dispatchEvent(new CustomEvent<DisplayPrefs>(DISPLAY_EVENT, { detail: prefs }));
 }
 
 export function setDisplay(userId: string | null | undefined, prefs: DisplayPrefs) {

@@ -10,6 +10,7 @@ import { isSyncOnline, pendingUploads } from "@/lib/optivisit-sync";
 import { dataUsage } from "@/lib/optivisit-db";
 import { getPresenceCount } from "@/lib/optivisit-presence";
 import { formatAppDateTime } from "@/lib/app-time";
+import { LOGIN_ROW_PREFIX } from "@/lib/login-records";
 
 /** Light checks repeat on this timer; the full cloud size is read only on open and Refresh. */
 const LIVE_MS = 15_000;
@@ -65,6 +66,7 @@ async function readLive(): Promise<Live> {
     const { data, error } = await supabase
       .from("sync_state")
       .select("updated_at")
+      .not("key", "like", `${LOGIN_ROW_PREFIX}%`) // sign-in records are not app data changes
       .order("updated_at", { ascending: false })
       .limit(1)
       .abortSignal(AbortSignal.timeout(TIMEOUT_MS));
@@ -97,6 +99,7 @@ async function readCloudSize(): Promise<CloudSize> {
     const { data, error } = await supabase
       .from("sync_state")
       .select("key, value")
+      .not("key", "like", `${LOGIN_ROW_PREFIX}%`)
       .abortSignal(AbortSignal.timeout(TIMEOUT_MS * 3));
     if (error || !data) return null;
     const encoder = new TextEncoder();
