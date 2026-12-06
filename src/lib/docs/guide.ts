@@ -26,7 +26,8 @@ export const guide: DocData = {
       "Success rate = Successful outcomes, out of all visits in the selected salesmen and date range. Satisfaction level = Satisfactory outcomes, out of the same visits. The two are counted separately.",
       "Adjust View chooses cards, their order, salesmen, the report period and chart style.",
       "The coloured box above Reports always shows which period and salesmen are counted.",
-      "Visit Status, Outcome and City wise Analysis count that period. Recent visits lists the latest ones.",
+      "Visit Status, Outcome and City wise Analysis count that period and those salesmen. Tap a tile or city to see the visits behind its count. City wise Analysis shows only cities marked on those visits, with a collapsible Summary at its bottom.",
+      "The Success rate and Satisfaction level cards follow the same period and salesmen. Recent visits lists the latest ones.",
     ]),
     topic("Visits tab", [
       "Choose Today, This week, This month, All time or Custom. Your choice stays until you change it.",
@@ -54,7 +55,7 @@ export const guide: DocData = {
     topic("Settings", [
       "User Management: users, access levels and who may see what. It shows \"Signed out\" until you enter your PIN.",
       "Appearance: your colours and icons, and View & Text Size for your layout, letter size and Menu size.",
-      "Recent visits window and Security: the Recent visits list, your PIN and Lock app.",
+      "Recent Visits Window and Security: the Recent visits list, your PIN and Lock app. Tap a section heading (also Danger zone) to fold it open or shut.",
       "Backup & Restore (Super Users): save Settings or Data to a file, or restore one. Both ask a Super User PIN first.",
       "Documents: troubleshooting chart, this guide, the User Manual and the Change Log, each with Download PDF.",
       "Danger zone: Erase all data clears this device. Be sure everything has uploaded first.",

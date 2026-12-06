@@ -17,8 +17,16 @@ const Fixed = (area: string, text: string): Change => ({ type: "Fixed", area, te
 export const RELEASES: Release[] = [
   {
     date: "2026-12-06",
-    title: "Documents, menus, Login Records, backup and safer reports",
+    title: "Documents, menus, Login Records, backup, safer reports and report popups",
     changes: [
+      New("Reports", "Tap a Visit Status tile, Outcome tile or city to see the visits behind its count."),
+      Improved("Reports", "Visit Status and Outcome tiles fill their half; a tile appears only when its part has visits."),
+      Improved("Reports", "Success rate and Satisfaction level are counted separately, each out of all visits in the chosen period and salesmen, on the cards and in Outcome."),
+      Improved("Reports", "City wise Analysis lists only cities marked on the visits counted, so each user sees their own cities."),
+      New("Reports", "Compact collapsible Summary under City wise Analysis: Assigned Cities, No City Marked, Unassigned Shops."),
+      Improved("Settings", "Recent Visits Window (renamed), Security and Danger zone can be folded open and shut."),
+      Improved("Access", "User Management names for the report, Recent Visits Window, Security and Danger zone switches now say where they act."),
+      Improved("Documents", "User Guide, User Manual, Troubleshooting chart and Change Log brought up to date."),
       New("Documents", "User Manual and all-time Change Log added; troubleshooting chart and User Guide updated."),
       New("Documents", "Download PDF for every document, and all of them in one file."),
       New("Access", "Documents are for Super Users unless allowed, one document at a time."),

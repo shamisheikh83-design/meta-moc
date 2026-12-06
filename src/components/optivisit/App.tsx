@@ -2685,9 +2685,6 @@ function ViewChip({ label, on, onClick }: { label: string; on: boolean; onClick:
   );
 }
 
-/** Grey used for a part that has no visits yet; it takes its own colour as soon as the count goes above 0. */
-const ZERO_TILE = "bg-slate-300 dark:bg-slate-600";
-
 /**
  * Tiles and ranked bars for the same segments. Each can be switched off; when both are on they split the
  * width 50:50 (stacked on phones). The tiles stretch to fill their whole half, every part is always shown
@@ -2711,14 +2708,14 @@ function SegmentViews({
   const hover = (key: string | null) => ({ onPointerEnter: () => setActive(key), onPointerLeave: () => setActive(null) });
   const dim = (key: string) => (active !== null && active !== key ? "opacity-40" : "");
 
+  // Only parts that have visits get a tile, packed side by side with no gaps; a part appears (in its own
+  // colour) as soon as it has a count, and its bar on the right is always listed.
+  const visible = segments.filter((s) => s.count > 0);
   const tiles = (
     <div className="flex h-full flex-col gap-1">
       {total === 0 && <p className="text-xs text-muted-foreground">No visits in this range.</p>}
-      <div className="grid flex-1 auto-rows-fr grid-cols-2 gap-1.5" style={{ minHeight: `${Math.ceil(segments.length / 2) * 64}px` }}>
-        {segments.map((s, i) => {
-          const zero = s.count === 0;
-          // A part with no visits keeps its place but stays empty until it has a count.
-          if (zero) return <div key={s.key} aria-hidden className={i === segments.length - 1 && segments.length % 2 === 1 ? "col-span-2" : ""} />;
+      <div className="grid flex-1 auto-rows-fr grid-cols-2 gap-1.5" style={{ minHeight: `${Math.ceil(visible.length / 2) * 64}px` }}>
+        {visible.map((s, i) => {
           return (
             <button
               key={s.key}
@@ -2727,12 +2724,12 @@ function SegmentViews({
               onClick={() => onSelect?.(s.key)}
               title={`${s.key}: ${s.count} (${pct(s.count)}%) - tap to see the visits`}
               className={`relative isolate flex min-h-[56px] flex-col justify-between overflow-hidden rounded-lg px-2.5 py-2 text-left transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
-                zero || view.opacity < 75 ? "text-foreground" : "text-white"
-              } ${dim(s.key)} ${active === s.key ? "ring-2 ring-foreground/40" : ""} ${i === segments.length - 1 && segments.length % 2 === 1 ? "col-span-2" : ""}`}
+                view.opacity < 75 ? "text-foreground" : "text-white"
+              } ${dim(s.key)} ${active === s.key ? "ring-2 ring-foreground/40" : ""} ${i === visible.length - 1 && visible.length % 2 === 1 ? "col-span-2" : ""}`}
             >
-              <span aria-hidden className={`absolute inset-0 -z-10 ${zero ? ZERO_TILE : s.bg}`} style={{ opacity: zero ? 1 : view.opacity / 100 }} />
-              <span className={`text-[0.6875rem] leading-tight ${zero ? "opacity-70" : ""}`}>{s.key}</span>
-              <span className={`text-lg font-semibold leading-none tabular-nums ${zero ? "opacity-70" : ""}`}>
+              <span aria-hidden className={`absolute inset-0 -z-10 ${s.bg}`} style={{ opacity: view.opacity / 100 }} />
+              <span className="text-[0.6875rem] leading-tight">{s.key}</span>
+              <span className="text-lg font-semibold leading-none tabular-nums">
                 {s.count} <span className="text-[0.6875rem] font-normal opacity-90">{pct(s.count)}%</span>
               </span>
             </button>

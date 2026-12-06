@@ -143,7 +143,7 @@ export function manual(): DocData {
               ["Recovery visits", "Visits this month whose purpose is recovery."],
               ["Complaints", "Visits this month with a complaint purpose or outcome. Fewer is better."],
               ["Needs attention", "Shops not visited in more than 30 days, or never."],
-              ["Success rate", "Successful outcomes only, out of all visits in the selected salesmen and date range."],
+              ["Success rate", "Successful outcomes only, out of all visits in the selected salesmen and date range, compared with the period before it."],
               ["Satisfaction level", "Satisfactory outcomes only, out of the same visits."],
               ["Not Met / Visit Again", "Visits this month with the outcome Not Met."],
             ],
@@ -163,9 +163,11 @@ export function manual(): DocData {
         {
           list: [
             "The coloured box shows the period and salesmen counted. Change, Include up to today and Show all salesmen adjust them.",
-            "Visit Status splits entries into Regular Visits, Complaint Visits, Recovery Visits, Others Reasons, Not Visited and No Update. Each entry is counted once.",
-            "Outcome splits the visits by what came of them.",
-            "City wise Analysis shows, per city, shops visited once, visited more than once, and not visited. Karachi and Lahore are always shown; tap another city or use Add city.",
+            "Visit Status splits entries into Regular Visits, Complaint Visits, Recovery Visits, Others Reasons, Not Visited and No Update. Each entry is counted once. A tile appears only when its part has at least one visit; the bars beside it list every part, including those at 0.",
+            "Outcome splits the visits by what came of them, each as a percentage of all visits counted. Successful and Satisfactory are separate outcomes.",
+            "Tap any Visit Status tile, Outcome tile or city to see the visits behind its count: shop, city and area, date, salesman, visit type and outcome. The list follows the period and salesmen counted.",
+            "City wise Analysis lists only the cities marked on the visits of the chosen period and salesmen, so each user sees their own cities. For each it shows shops visited once, visited more than once, and not visited.",
+            "Summary (collapsible, at the bottom of City wise Analysis) splits the visits into Assigned Cities, No City Marked and Unassigned Shops (the shop is no longer in the list), and the retailers into Assigned Cities and No City Marked.",
             "Export CSV saves the visits to a spreadsheet file: choose the dates and the columns.",
           ],
         },
@@ -329,7 +331,7 @@ export function manual(): DocData {
             "Menu size: Small shows icons only, Medium icons and names, Large bigger icons and names.",
           ],
         },
-        { p: "Recent visits window: how many days and how many visits the Home list holds. Security: change your PIN, or Lock app." },
+        { p: "Recent Visits Window: how many days and how many visits the Home list holds. Security: change your PIN, or Lock app. Recent Visits Window, Security and Danger zone each fold open and shut when you tap their heading." },
         { p: "Backup & Restore (Super Users)" },
         {
           list: [
