@@ -50,8 +50,9 @@ import {
   type Role,
 } from "@/lib/optivisit-access";
 import { formatAppDateTime } from "@/lib/app-time";
-import { OUTCOMES, setSessionUser, store, type Salesman } from "@/lib/optivisit-store";
+import { OUTCOMES, setSessionUser, store, type Salesman, type Visibility } from "@/lib/optivisit-store";
 import { statusLabel, VISIT_KINDS } from "@/lib/report-counts";
+import { applyVisibility, DASHBOARD_CARDS, visibilityFor } from "@/lib/visibility";
 import {
   countUserData,
   deleteUserData,
@@ -341,56 +342,110 @@ function SignInPanel({ users, onChanged }: { users: AppUser[]; onChanged: () => 
 }
 
 /* --------------- statuses visibility --------------- */
-/** Which Visit Status and Outcome parts the Dashboard shows. One choice for every user, synced with the app settings. */
-function StatusVisibilityDialog() {
+/** Which Visit Status parts, outcomes and cards the Dashboard shows: for all users, for me, or for chosen users. */
+function StatusVisibilityDialog({ users, currentUser }: { users: AppUser[]; currentUser: AppUser }) {
   const [open, setOpen] = useState(false);
-  const [hidden, setHidden] = useState<{ visit: string[]; outcome: string[] }>({ visit: [], outcome: [] });
+  const [picking, setPicking] = useState(false);
+  const [targets, setTargets] = useState<string[]>([]);
+  const [hidden, setHidden] = useState<Required<Visibility>>({ visit: [], outcome: [], cards: [] });
 
   const openChange = (next: boolean) => {
-    if (next) setHidden(store.getSettings().hiddenStatuses ?? { visit: [], outcome: [] });
+    if (next) setHidden(visibilityFor(currentUser.id));
+    setPicking(false);
     setOpen(next);
   };
 
-  const save = () => {
-    store.setSettings({ ...store.getSettings(), hiddenStatuses: hidden });
-    toast.success("Statuses visibility applied for all users");
-    setOpen(false);
+  const apply = (to: "all" | string[], message: string) => {
+    applyVisibility(hidden, to);
+    toast.success(message);
+    openChange(false);
   };
 
-  const group = (key: "visit" | "outcome", title: string, values: readonly string[]) => (
-    <fieldset className="space-y-1">
-      <legend className="pb-1 text-xs font-semibold">{title}</legend>
-      {values.map((value) => (
-        <label key={value} className="flex items-center gap-2 py-1 text-sm">
+  const startPicking = () => {
+    setTargets([currentUser.id]);
+    setPicking(true);
+  };
+
+  const others = users.filter((u) => u.id !== currentUser.id);
+  const allPicked = others.every((u) => targets.includes(u.id));
+
+  const group = (key: keyof Visibility, title: string, items: { id: string; label: string }[]) => (
+    <fieldset className={`min-w-0 rounded-xl border p-2 sm:p-3 ${key === "cards" ? "col-span-2 sm:col-span-1" : ""}`}>
+      <legend className="px-1 text-xs font-semibold">{title}</legend>
+      {items.map((item) => (
+        <label key={item.id} className="flex cursor-pointer items-center gap-2 py-1 text-sm">
           <Checkbox
-            checked={!hidden[key].includes(value)}
+            checked={!hidden[key].includes(item.id)}
             onCheckedChange={(on) =>
-              setHidden((h) => ({ ...h, [key]: on === true ? h[key].filter((v) => v !== value) : [...h[key], value] }))
+              setHidden((h) => ({ ...h, [key]: on === true ? h[key].filter((v) => v !== item.id) : [...h[key], item.id] }))
             }
           />
-          {statusLabel(value)}
+          {item.label}
         </label>
       ))}
     </fieldset>
   );
+  const parts = (values: readonly string[]) => values.map((v) => ({ id: v, label: statusLabel(v) }));
 
   return (
     <Dialog open={open} onOpenChange={openChange}>
       <DialogTrigger asChild>
         <Button size="sm" variant="outline" className="h-8 text-xs">Statuses Visibility</Button>
       </DialogTrigger>
-      <DialogContent className="max-h-[calc(100dvh-1rem)] w-[calc(100%-1rem)] max-w-md overflow-y-auto rounded-xl">
+      <DialogContent className={`max-h-[calc(100dvh-1rem)] w-[calc(100%-1rem)] overflow-y-auto rounded-xl p-4 sm:p-6 ${picking ? "max-w-md" : "max-w-3xl"}`}>
         <DialogHeader>
-          <DialogTitle>Statuses Visibility</DialogTitle>
+          <DialogTitle>{picking ? "Apply to Selection" : "Statuses Visibility"}</DialogTitle>
         </DialogHeader>
-        <p className="text-xs text-muted-foreground">
-          Ticked statuses are shown on the Dashboard, for all users. Hiding one removes no visits and changes no totals.
-        </p>
-        <div className="grid grid-cols-2 gap-4">
-          {group("visit", "Visit Status", VISIT_KINDS)}
-          {group("outcome", "Outcome", OUTCOMES)}
-        </div>
-        <DialogFooter><Button className="w-full" onClick={save}>Apply for all users</Button></DialogFooter>
+        {!picking ? (
+          <>
+            <p className="text-xs text-muted-foreground">
+              Ticked items are shown on the Dashboard. Hiding one removes no visits and changes no totals.
+            </p>
+            <div className="grid grid-cols-2 items-start gap-2 sm:grid-cols-3 sm:gap-3">
+              {group("visit", "Visit Status", parts(VISIT_KINDS))}
+              {group("outcome", "Outcome", parts(OUTCOMES))}
+              {group("cards", "Dashboard Cards", DASHBOARD_CARDS)}
+            </div>
+            <div className="grid gap-2 sm:grid-cols-3">
+              <Button variant="outline" onClick={() => apply([currentUser.id], "Applied for you")}>Apply For Me</Button>
+              <Button variant="outline" onClick={startPicking}>Apply to Selection</Button>
+              <Button onClick={() => apply("all", "Applied for all users")}>Apply for all users</Button>
+            </div>
+          </>
+        ) : (
+          <>
+            <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
+              <span>{targets.length} of {users.length} users selected</span>
+              {others.length > 0 && (
+                <button type="button" className="underline" onClick={() => setTargets(allPicked ? [currentUser.id] : users.map((u) => u.id))}>
+                  {allPicked ? "Only me" : "Select all"}
+                </button>
+              )}
+            </div>
+            <ul className="divide-y rounded-xl border">
+              {[currentUser, ...others].map((u) => {
+                const me = u.id === currentUser.id;
+                return (
+                  <li key={u.id}>
+                    <label className="flex cursor-pointer items-center gap-2 px-3 py-2 text-sm">
+                      <Checkbox
+                        checked={me || targets.includes(u.id)}
+                        disabled={me}
+                        onCheckedChange={(on) => setTargets((t) => (on === true ? [...t, u.id] : t.filter((id) => id !== u.id)))}
+                      />
+                      <span className="min-w-0 flex-1">{u.name}{me ? " (you)" : ""}</span>
+                      <span className="text-xs text-muted-foreground">{u.role}</span>
+                    </label>
+                  </li>
+                );
+              })}
+            </ul>
+            <DialogFooter className="gap-2">
+              <Button variant="outline" onClick={() => setPicking(false)}><ArrowLeft className="mr-1 h-3.5 w-3.5" /> Back</Button>
+              <Button onClick={() => apply(targets, `Applied to ${targets.length} user${targets.length === 1 ? "" : "s"}`)}>Apply</Button>
+            </DialogFooter>
+          </>
+        )}
       </DialogContent>
     </Dialog>
   );
@@ -453,7 +508,7 @@ function SuperUserPanel({
               <SelectItem value="manual">Manual order</SelectItem>
             </SelectContent>
           </Select>
-          <StatusVisibilityDialog />
+          <StatusVisibilityDialog users={users} currentUser={currentUser} />
           <ProfilesDialog onChanged={onChanged} />
           <AddUserDialog onChanged={onChanged} supersCount={supers.length} />
         </div>
@@ -1003,7 +1058,7 @@ function ProfilesDialog({ onChanged }: { onChanged: () => void }) {
       <DialogTrigger asChild>
         <Button size="sm" variant="outline"><Layers className="w-4 h-4 mr-1" /> Custom profiles</Button>
       </DialogTrigger>
-      <DialogContent className="max-w-md max-h-[85vh] overflow-y-auto">
+      <DialogContent className="max-h-[calc(100dvh-1rem)] w-[calc(100%-1rem)] max-w-6xl overflow-y-auto rounded-xl p-4 sm:p-6">
         <DialogHeader>
           <DialogTitle>{draft ? (draft.id ? "Edit profile" : "New profile") : "Custom access level profiles"}</DialogTitle>
         </DialogHeader>
@@ -1025,8 +1080,8 @@ function ProfilesDialog({ onChanged }: { onChanged: () => void }) {
                   return (
                     <li key={p.id} className="flex items-center justify-between gap-2 px-3 py-2">
                       <div className="min-w-0">
-                        <div className="truncate text-sm font-medium">{p.name}</div>
-                        <div className="truncate text-[0.6875rem] text-muted-foreground">
+                        <div className="break-words text-sm font-medium">{p.name}</div>
+                        <div className="break-words text-[0.6875rem] text-muted-foreground">
                           {p.baseRole} data scope · {p.permissions.filter((id) => allPermissionIds().includes(id)).length} permissions · {using} user{using === 1 ? "" : "s"}
                           {p.description ? ` · ${p.description}` : ""}
                         </div>
@@ -1058,6 +1113,7 @@ function ProfilesDialog({ onChanged }: { onChanged: () => void }) {
           </div>
         ) : (
           <div className="space-y-3">
+            <div className="grid items-start gap-3 md:grid-cols-3">
             <Row label="Profile name">
               <Input value={draft.name} autoFocus onChange={(e) => setDraft({ ...draft, name: e.target.value })} placeholder="e.g. Area manager" />
             </Row>
@@ -1074,6 +1130,7 @@ function ProfilesDialog({ onChanged }: { onChanged: () => void }) {
                 </SelectContent>
               </Select>
             </Row>
+            </div>
             <div className="flex flex-wrap items-center gap-1.5">
               <span className="text-[0.6875rem] text-muted-foreground">Start from</span>
               {PROFILE_BASE_ROLES.map((r) => (
@@ -1085,7 +1142,7 @@ function ProfilesDialog({ onChanged }: { onChanged: () => void }) {
                 Nothing
               </Button>
             </div>
-            <PermissionChecklist value={draft.permissions} onChange={(permissions) => setDraft({ ...draft, permissions })} />
+            <PermissionChecklist wide value={draft.permissions} onChange={(permissions) => setDraft({ ...draft, permissions })} />
             {draft.id && usersOnProfile(draft.id).length > 0 && (
               <p className="text-[0.6875rem] text-muted-foreground">
                 Saving updates the {usersOnProfile(draft.id).length} user{usersOnProfile(draft.id).length === 1 ? "" : "s"} on this profile straight away.
@@ -1102,12 +1159,12 @@ function ProfilesDialog({ onChanged }: { onChanged: () => void }) {
   );
 }
 
-function PermissionChecklist({ value, onChange }: { value: string[]; onChange: (v: string[]) => void }) {
+function PermissionChecklist({ value, onChange, wide }: { value: string[]; onChange: (v: string[]) => void; wide?: boolean }) {
   const toggle = (id: string) =>
     onChange(value.includes(id) ? value.filter((p) => p !== id) : [...value, id]);
 
   return (
-    <div className="space-y-3">
+    <div className={wide ? "gap-3 sm:columns-2 lg:columns-3 [&>div]:mb-3 [&>div]:break-inside-avoid" : "space-y-3"}>
       {PERMISSION_CATALOG.map((group) => (
         <div key={group.id} className="rounded-lg border p-2">
           <div className="flex items-center justify-between mb-1.5">

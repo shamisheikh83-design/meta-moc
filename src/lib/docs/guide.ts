@@ -57,7 +57,7 @@ export const guide: DocData = {
     topic("Settings", [
       "User Management: users, access levels and who may see what. It shows \"Signed out\" until you enter your PIN.",
       "Appearance: your colours and icons, and View & Text Size for your layout, letter size and Menu size.",
-      "Statuses Visibility (Super Users, in User Management): tick which Visit Status and Outcome parts Home shows to everyone.",
+      "Statuses Visibility (Super Users, in User Management): tick which Visit Status parts, Outcomes and Dashboard Cards Home shows, then Apply For Me, Apply to Selection or Apply for all users.",
       "Recent Visits Window and Security: the Recent visits list, your PIN and Lock app. Tap a section heading (also Danger zone) to fold it open or shut.",
       "Backup & Restore (Super Users): save Settings or Data to a file, or restore one. Both ask a Super User PIN first.",
       "Documents: troubleshooting chart, this guide, the User Manual and the Change Log, each with Download PDF.",

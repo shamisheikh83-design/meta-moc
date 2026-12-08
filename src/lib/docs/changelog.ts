@@ -19,6 +19,8 @@ export const RELEASES: Release[] = [
     date: "2026-12-08",
     title: "One date range on Home, Other Reasons and Statuses Visibility",
     changes: [
+      New("Access", "Statuses Visibility also covers Dashboard Cards, and can apply to you, to chosen users or to all users."),
+      Improved("Access", "Custom profiles opens in a wider window with permissions in columns."),
       Improved("Visits", "Other is now shown as Other Reasons in Purpose and Outcome; Visit Status counts it together with time-off entries."),
       New("Visits", "Choosing New connect asks you to confirm, with an Add Retailer button."),
       New("Access", "Statuses Visibility: a Super User chooses which Visit Status and Outcome parts Home shows to all users."),

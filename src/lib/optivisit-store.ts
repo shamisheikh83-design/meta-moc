@@ -180,6 +180,9 @@ export type VisitPlan = {
   createdByUserId?: string;
 };
 
+/** Dashboard parts hidden: Visit Status parts, outcomes and card ids. */
+export type Visibility = { visit: string[]; outcome: string[]; cards?: string[] };
+
 export type Settings = {
   salesmanName: string;
   pinHash: string | null;
@@ -193,8 +196,10 @@ export type Settings = {
   recentVisitsDays?: number;
   /** ...capped at this many entries, whichever limit is hit first. */
   recentVisitsLimit?: number;
-  /** Parts a Super User has hidden from the Dashboard's Visit Status and Outcome sections, for every user. */
-  hiddenStatuses?: { visit: string[]; outcome: string[] };
+  /** What a Super User has hidden from the Dashboard for every user. */
+  hiddenStatuses?: Visibility;
+  /** Choices made for particular users, by user id. They come before `hiddenStatuses`. */
+  visibilityByUser?: Record<string, Visibility>;
 };
 
 

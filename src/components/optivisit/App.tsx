@@ -40,6 +40,7 @@ import { accessStore, can, scopedSalesmanIds, isScopedRole, matchSuperUserPin, c
 import { addDaysToDateKey, addMonthsToMonthKey, appDateKey, appDayStartMs, appHour, appMonthKey, appTimestampOnDate, formatAppDate, formatAppDateTime, formatAppTime, localDateFromKey } from "@/lib/app-time";
 import { countVisitsByRetailer, filterVisitsForReport, isVisitInDateRange, lastVisitByRetailer, PLANNER_END_YEAR, PLANNER_START_YEAR, summarizeCoverage, visitCountBucket, visitRangeForPreset, VISIT_COUNT_BUCKETS, type VisitCountBucket, type VisitRangePreset } from "@/lib/visit-counts";
 import { buildCityReport, emptyCityTotals, isComplaintVisit, isRecoveryVisit, isVisitMade, normalizeCity, successSummary, statusLabel, visitKind, VISIT_KINDS, type VisitKind } from "@/lib/report-counts";
+import { visibilityFor } from "@/lib/visibility";
 
 
 const OPEN_RETAILERS_EVENT = "ov-open-retailers";
@@ -617,14 +618,17 @@ function Dashboard({
 
   const [adjustOpen, setAdjustOpen] = useState(false);
 
-  const allCardIds = dashboardCards.map((c) => c.id);
+  // Cards a Super User has not hidden from this user.
+  const hiddenCards = visibilityFor(currentUser?.id).cards;
+  const offeredCards = dashboardCards.filter((c) => !hiddenCards.includes(c.id));
+  const allCardIds = offeredCards.map((c) => c.id);
   const pickedIds = (pickedCards ?? allCardIds).filter((id) => allCardIds.includes(id));
   // The saved positions first; cards added since then follow in their usual order.
   const orderedCards = [
-    ...cardOrder.flatMap((id) => dashboardCards.filter((c) => c.id === id)),
-    ...dashboardCards.filter((c) => !cardOrder.includes(c.id)),
+    ...cardOrder.flatMap((id) => offeredCards.filter((c) => c.id === id)),
+    ...offeredCards.filter((c) => !cardOrder.includes(c.id)),
   ];
-  const shownCards = !canAdjust ? dashboardCards : pickMode ? orderedCards.filter((c) => pickedIds.includes(c.id)) : orderedCards;
+  const shownCards = !canAdjust ? offeredCards : pickMode ? orderedCards.filter((c) => pickedIds.includes(c.id)) : orderedCards;
   const togglePicked = (id: string) =>
     savePickPref(true, pickedIds.includes(id) ? pickedIds.filter((x) => x !== id) : [...pickedIds, id]);
 
@@ -2508,10 +2512,10 @@ function ReportsPanels({
     bg: KIND_COLORS[k],
   }));
   // A Super User's Statuses Visibility choice, the same for every user.
-  const hidden = store.getSettings().hiddenStatuses;
-  const visitSegments = allVisitSegments.filter((s) => !hidden?.visit.includes(s.key));
+  const hidden = visibilityFor(accessStore.getCurrentUserId());
+  const visitSegments = allVisitSegments.filter((s) => !hidden.visit.includes(s.key));
   const allOutcomeSegments = OUTCOMES.map((o) => ({ key: o as string, label: statusLabel(o), count: outcomeCounts[o], ...OUTCOME_SEG[o] }));
-  const outcomeSegments = allOutcomeSegments.filter((s) => !hidden?.outcome.includes(s.key));
+  const outcomeSegments = allOutcomeSegments.filter((s) => !hidden.outcome.includes(s.key));
   const hiddenCount = (all: ChartSegment[], shownParts: ChartSegment[]) =>
     all.reduce((n, s) => n + s.count, 0) - shownParts.reduce((n, s) => n + s.count, 0);
   const hiddenNote = (n: number) =>

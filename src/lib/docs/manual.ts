@@ -153,7 +153,7 @@ export function manual(): DocData {
         { p: "Adjust View" },
         {
           list: [
-            "Cards: show all, or only the cards you tick. Reposition Cards changes their order: drag a name or use the arrow keys.",
+            "Cards: show all, or only the cards you tick (cards a Super User has hidden from you are not offered). Reposition Cards changes their order: drag a name or use the arrow keys.",
             "Salesmen: count everyone together, or only the salesmen you pick.",
             "Date Range: From and To for the whole Home screen, at most one year.",
             "Charts: show Tiles, Bars or both, and set the strength of the colours.",
@@ -164,7 +164,7 @@ export function manual(): DocData {
         {
           list: [
             "The coloured box shows the period and salesmen counted. Change, Include up to today and Show all salesmen adjust them.",
-            `Visit Status splits entries by the Purpose chosen in New Visit (${VISIT_PURPOSES.map(statusLabel).join(", ")}; Other Reasons also holds time-off entries), plus Not Visited, No Update and, where a visit has none, No Purpose. A Super User can hide parts of Visit Status and Outcome for everyone with Statuses Visibility in User Management. Each entry is counted once. A tile appears only when its part has at least one visit; the bars beside it list every part, including those at 0.`,
+            `Visit Status splits entries by the Purpose chosen in New Visit (${VISIT_PURPOSES.map(statusLabel).join(", ")}; Other Reasons also holds time-off entries), plus Not Visited, No Update and, where a visit has none, No Purpose. A Super User can hide parts of Visit Status and Outcome, for everyone or chosen users, with Statuses Visibility in User Management. Each entry is counted once. A tile appears only when its part has at least one visit; the bars beside it list every part, including those at 0.`,
             "Outcome splits the visits by what came of them, each as a percentage of all visits counted. Successful and Satisfactory are separate outcomes.",
             "Tap any Visit Status tile, Outcome tile or city to see the visits behind its count: shop, city and area, date, salesman, visit type and outcome. The list follows the period and salesmen counted.",
             "City wise Analysis lists only the cities marked on the visits of the chosen period and salesmen, so each user sees their own cities. For each it shows shops visited once, visited more than once, and not visited.",
@@ -322,7 +322,8 @@ export function manual(): DocData {
             "Add user: name, User ID, email (optional), level, 4-digit PIN and, for Agent, Member or Guest, the linked salesmen.",
             "Access: tick or untick each tab, section and action. Salesmen: choose whose data the user sees.",
             "Sort users by role, A to Z, or your own manual order.",
-            "Statuses Visibility, beside the sort list: untick a Visit Status or Outcome part to hide it on Home, then tap Apply for all users. It is for Super Users only and reaches other devices through sync. No visits are removed and totals and percentages do not change; Home notes how many visits are in hidden statuses.",
+            "Statuses Visibility, beside the sort list (Super Users only): untick any Visit Status part, Outcome or Dashboard Card to hide it on Home, then choose Apply For Me (only you), Apply to Selection (tick the users; you are always included) or Apply for all users (replaces any individual choices). A choice made for a user comes before the one for all users. It reaches other devices through sync. No visits are removed and totals and percentages do not change; Home notes how many visits are in hidden statuses.",
+            "Custom profiles opens a wide window: profile details across the top and the permission groups in columns.",
             "Access view-only mode lets a user look at their own access, after their PIN.",
             "PIN reset requests appear at the top. Confirm who is asking, then set a new PIN or dismiss.",
             "Logout beside a user, or Logout all users, signs them out once, for example after an update. It reaches a device when it is online with the latest version.",
