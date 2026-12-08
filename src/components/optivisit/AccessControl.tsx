@@ -50,7 +50,8 @@ import {
   type Role,
 } from "@/lib/optivisit-access";
 import { formatAppDateTime } from "@/lib/app-time";
-import { setSessionUser, store, type Salesman } from "@/lib/optivisit-store";
+import { OUTCOMES, setSessionUser, store, type Salesman } from "@/lib/optivisit-store";
+import { statusLabel, VISIT_KINDS } from "@/lib/report-counts";
 import {
   countUserData,
   deleteUserData,
@@ -339,6 +340,62 @@ function SignInPanel({ users, onChanged }: { users: AppUser[]; onChanged: () => 
   );
 }
 
+/* --------------- statuses visibility --------------- */
+/** Which Visit Status and Outcome parts the Dashboard shows. One choice for every user, synced with the app settings. */
+function StatusVisibilityDialog() {
+  const [open, setOpen] = useState(false);
+  const [hidden, setHidden] = useState<{ visit: string[]; outcome: string[] }>({ visit: [], outcome: [] });
+
+  const openChange = (next: boolean) => {
+    if (next) setHidden(store.getSettings().hiddenStatuses ?? { visit: [], outcome: [] });
+    setOpen(next);
+  };
+
+  const save = () => {
+    store.setSettings({ ...store.getSettings(), hiddenStatuses: hidden });
+    toast.success("Statuses visibility applied for all users");
+    setOpen(false);
+  };
+
+  const group = (key: "visit" | "outcome", title: string, values: readonly string[]) => (
+    <fieldset className="space-y-1">
+      <legend className="pb-1 text-xs font-semibold">{title}</legend>
+      {values.map((value) => (
+        <label key={value} className="flex items-center gap-2 py-1 text-sm">
+          <Checkbox
+            checked={!hidden[key].includes(value)}
+            onCheckedChange={(on) =>
+              setHidden((h) => ({ ...h, [key]: on === true ? h[key].filter((v) => v !== value) : [...h[key], value] }))
+            }
+          />
+          {statusLabel(value)}
+        </label>
+      ))}
+    </fieldset>
+  );
+
+  return (
+    <Dialog open={open} onOpenChange={openChange}>
+      <DialogTrigger asChild>
+        <Button size="sm" variant="outline" className="h-8 text-xs">Statuses Visibility</Button>
+      </DialogTrigger>
+      <DialogContent className="max-h-[calc(100dvh-1rem)] w-[calc(100%-1rem)] max-w-md overflow-y-auto rounded-xl">
+        <DialogHeader>
+          <DialogTitle>Statuses Visibility</DialogTitle>
+        </DialogHeader>
+        <p className="text-xs text-muted-foreground">
+          Ticked statuses are shown on the Dashboard, for all users. Hiding one removes no visits and changes no totals.
+        </p>
+        <div className="grid grid-cols-2 gap-4">
+          {group("visit", "Visit Status", VISIT_KINDS)}
+          {group("outcome", "Outcome", OUTCOMES)}
+        </div>
+        <DialogFooter><Button className="w-full" onClick={save}>Apply for all users</Button></DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
 /* --------------- super user management --------------- */
 function SuperUserPanel({
   users,
@@ -396,6 +453,7 @@ function SuperUserPanel({
               <SelectItem value="manual">Manual order</SelectItem>
             </SelectContent>
           </Select>
+          <StatusVisibilityDialog />
           <ProfilesDialog onChanged={onChanged} />
           <AddUserDialog onChanged={onChanged} supersCount={supers.length} />
         </div>

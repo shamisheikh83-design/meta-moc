@@ -19,15 +19,17 @@ export const guide: DocData = {
     topic("Record a visit", [
       "Tap \"New Visit\" on Home, \"New visit\" on Visits, or the record button beside a shop.",
       "Choose the date and shop. The salesman is the shop's assigned salesman. Check City and Area, then choose Purpose and Outcome.",
+      "Choosing New connect asks you to confirm: Cancel keeps it, Add Retailer opens Team › Retailers (the visit form closes). Other Reasons needs the purpose or reason written.",
       "Add notes if useful and tap Save visit. A shop must already be in Team › Retailers.",
     ]),
     topic("Home: cards and reports", [
-      "Cards show today, this week, this month and more. Tap a card to see what is behind it; Cities / Areas lists the names visited this month.",
+      "Cards show today, this week, this month and more. Tap a card to see what is behind it; Cities / Areas lists the names visited in the chosen period.",
       "Success rate = Successful outcomes, out of all visits in the selected salesmen and date range. Satisfaction level = Satisfactory outcomes, out of the same visits. The two are counted separately.",
       "Adjust View chooses cards, their order, salesmen, the report period and chart style.",
       "The coloured box above Reports always shows which period and salesmen are counted.",
       "Visit Status, Outcome and City wise Analysis count that period and those salesmen. Tap a tile or city to see the visits behind its count. City wise Analysis shows only cities marked on those visits, with a collapsible Summary at its bottom.",
-      "The Success rate and Satisfaction level cards follow the same period and salesmen. Recent visits lists the latest ones.",
+      "All cards follow the same period and salesmen, remembered for you after signing out. Recent visits lists the last days of that period; Select Salesmen narrows it further.",
+      "Visit Status counts visits by the Purpose chosen in New Visit; Other Reasons includes time-off entries.",
     ]),
     topic("Visits tab", [
       "Choose Today, This week, This month, All time or Custom. Your choice stays until you change it.",
@@ -55,6 +57,7 @@ export const guide: DocData = {
     topic("Settings", [
       "User Management: users, access levels and who may see what. It shows \"Signed out\" until you enter your PIN.",
       "Appearance: your colours and icons, and View & Text Size for your layout, letter size and Menu size.",
+      "Statuses Visibility (Super Users, in User Management): tick which Visit Status and Outcome parts Home shows to everyone.",
       "Recent Visits Window and Security: the Recent visits list, your PIN and Lock app. Tap a section heading (also Danger zone) to fold it open or shut.",
       "Backup & Restore (Super Users): save Settings or Data to a file, or restore one. Both ask a Super User PIN first.",
       "Documents: troubleshooting chart, this guide, the User Manual and the Change Log, each with Download PDF.",

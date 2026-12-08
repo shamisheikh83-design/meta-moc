@@ -193,6 +193,8 @@ export type Settings = {
   recentVisitsDays?: number;
   /** ...capped at this many entries, whichever limit is hit first. */
   recentVisitsLimit?: number;
+  /** Parts a Super User has hidden from the Dashboard's Visit Status and Outcome sections, for every user. */
+  hiddenStatuses?: { visit: string[]; outcome: string[] };
 };
 
 

@@ -6,7 +6,7 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger, DialogFooter } from "@/components/ui/dialog";
+import { Dialog, DialogClose, DialogContent, DialogHeader, DialogTitle, DialogTrigger, DialogFooter } from "@/components/ui/dialog";
 import { Badge } from "@/components/ui/badge";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Calendar, CalendarDayButton } from "@/components/ui/calendar";
@@ -22,6 +22,7 @@ import { checkLoginUser, startLoginTracking } from "@/lib/login-records";
 
 import { LayoutDashboard, ClipboardList, BarChart3, Store, Settings as SettingsIcon, Plus, Trash2, LogOut, MapPin, Phone, User, Users, Calendar as CalendarIcon, Check, X, Pencil, Upload, ChevronDown, Search, ArrowUpDown, TrendingUp, TrendingDown, Minus, Target, Lock, AlertTriangle, Clock, AlertCircle, RotateCcw, Package, ChevronsUpDown, Building2, ThumbsUp, Repeat2, CalendarDays, Download, Sparkles, ListChecks, SlidersHorizontal, ArrowLeftRight, ALargeSmall, ChevronRight, History } from "lucide-react";
 import { toast } from "sonner";
+import { AlertDialog, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import { AccessControl } from "./AccessControl";
 import { OnlineUsers } from "./OnlineUsers";
 import { useOnSync } from "./useOnSync";
@@ -38,8 +39,10 @@ import { NO_SHOP_FILTERS, filterShops, shopFilterOptions, type ShopFilterKey } f
 import { accessStore, can, scopedSalesmanIds, isScopedRole, matchSuperUserPin, canSeeOnlineUsers, wasLoggedOut, type AppUser } from "@/lib/optivisit-access";
 import { addDaysToDateKey, addMonthsToMonthKey, appDateKey, appDayStartMs, appHour, appMonthKey, appTimestampOnDate, formatAppDate, formatAppDateTime, formatAppTime, localDateFromKey } from "@/lib/app-time";
 import { countVisitsByRetailer, filterVisitsForReport, isVisitInDateRange, lastVisitByRetailer, PLANNER_END_YEAR, PLANNER_START_YEAR, summarizeCoverage, visitCountBucket, visitRangeForPreset, VISIT_COUNT_BUCKETS, type VisitCountBucket, type VisitRangePreset } from "@/lib/visit-counts";
-import { buildCityReport, emptyCityTotals, isComplaintVisit, isRecoveryVisit, isVisitMade, normalizeCity, successSummary, visitKind, type VisitKind } from "@/lib/report-counts";
+import { buildCityReport, emptyCityTotals, isComplaintVisit, isRecoveryVisit, isVisitMade, normalizeCity, successSummary, statusLabel, visitKind, VISIT_KINDS, type VisitKind } from "@/lib/report-counts";
 
+
+const OPEN_RETAILERS_EVENT = "ov-open-retailers";
 
 type Tab = "dashboard" | "visits" | "planner" | "retailers" | "products" | "logins" | "settings";
 
@@ -159,6 +162,15 @@ export function OptiVisitApp({ onLock, onLoggedOut }: { onLock: () => void; onLo
     toast("Back keeps you in the app", { id: "ov-back", description: "To sign out, use the sign-out icon at the top." });
   };
   useEffect(() => guardBackButton(() => onBack.current()), []);
+
+  // "Add a retailer" link in New Visit: open the Team tab (it starts on its Retailers list).
+  const goRetailers = useRef(() => {});
+  goRetailers.current = () => openTab("retailers");
+  useEffect(() => {
+    const go = () => goRetailers.current();
+    window.addEventListener(OPEN_RETAILERS_EVENT, go);
+    return () => window.removeEventListener(OPEN_RETAILERS_EVENT, go);
+  }, []);
 
   const scopeIds = scopedSalesmanIds(currentUser);
   const visibleRetailers = useMemo(() => {
@@ -352,74 +364,6 @@ function Dashboard({
   const yesterdayStr = addDaysToDateKey(today, -1);
   const lastMonth = addMonthsToMonthKey(thisMonth, -1);
 
-  const visitsTodayList = visits.filter((v) => appDateKey(v.date) === today);
-  const visitsYesterdayList = visits.filter((v) => appDateKey(v.date) === yesterdayStr);
-  const visitsMonth = visits.filter((v) => appMonthKey(v.date) === thisMonth);
-  const visitsLastMonth = visits.filter((v) => appMonthKey(v.date) === lastMonth);
-
-  // Only shops still in the Retailers list, so this can never exceed the Retailers total.
-  const retailerIds = new Set(retailers.map((r) => r.id));
-  const activeRetailersThisMonth = new Set(visitsMonth.map((v) => v.retailerId).filter((id) => retailerIds.has(id))).size;
-
-  const dayMs = 86400000;
-  const todayStart = new Date(appDayStartMs(today));
-  const weekStart = new Date(todayStart.getTime() - 6 * dayMs);
-  const prevWeekStart = new Date(weekStart.getTime() - 7 * dayMs);
-  const inRange = (v: Visit, start: Date, endExclusive: Date) => {
-    const t = new Date(v.date).getTime();
-    return t >= start.getTime() && t < endExclusive.getTime();
-  };
-  const visitsThisWeek = visits.filter((v) => inRange(v, weekStart, new Date(todayStart.getTime() + dayMs)));
-  const visitsLastWeek = visits.filter((v) => inRange(v, prevWeekStart, weekStart));
-
-  const complaintsMonth = visitsMonth.filter(isComplaintVisit);
-  const complaintsLastMonth = visitsLastMonth.filter(isComplaintVisit);
-
-  const recoveryMonth = visitsMonth.filter(isRecoveryVisit);
-  const recoveryLastMonth = visitsLastMonth.filter(isRecoveryVisit);
-
-  const lastVisitByRetailer = new Map<string, number>();
-  visits.forEach((v) => {
-    const t = new Date(v.date).getTime();
-    const cur = lastVisitByRetailer.get(v.retailerId);
-    if (!cur || t > cur) lastVisitByRetailer.set(v.retailerId, t);
-  });
-  const THIRTY_DAYS = 30 * dayMs;
-  const staleRetailers = retailers.filter((r) => {
-    const last = lastVisitByRetailer.get(r.id);
-    return !last || now.getTime() - last > THIRTY_DAYS;
-  });
-
-  const retailerById = new Map(retailers.map((r) => [r.id, r]));
-  // The cities and areas visited: the card counts them, tapping it lists exactly those.
-  const placesFor = (list: Visit[]) => {
-    const cities = new Set<string>();
-    const areas = new Map<string, { name: string; cities: Set<string> }>();
-    list.forEach((v) => {
-      const r = retailerById.get(v.retailerId);
-      const city = visitCity(v, r);
-      if (city) cities.add(city);
-      const area = (v.area || r?.area || (r?.address || "").split(",")[0] || "").trim();
-      if (!area) return;
-      const entry = areas.get(area.toLowerCase()) ?? { name: area, cities: new Set<string>() };
-      if (city) entry.cities.add(city);
-      areas.set(area.toLowerCase(), entry);
-    });
-    return {
-      cities: Array.from(cities).sort((a, b) => a.localeCompare(b)),
-      areas: Array.from(areas.values(), (a) => ({ name: a.name, cities: Array.from(a.cities).sort().join(", ") })).sort((a, b) => a.name.localeCompare(b.name)),
-    };
-  };
-  const placesMonth = placesFor(visitsMonth);
-  const placesLastMonth = placesFor(visitsLastMonth);
-  const citiesMonth = placesMonth.cities.length;
-  const citiesLastMonth = placesLastMonth.cities.length;
-  const areasMonth = placesMonth.areas.length;
-  const areasLastMonth = placesLastMonth.areas.length;
-
-  const notMetMonth = visitsMonth.filter((v) => v.outcome === "Not Met");
-  const notMetLastMonth = visitsLastMonth.filter((v) => v.outcome === "Not Met");
-
   const [drill, setDrill] = useState<null | { title: string; kind: "visits" | "retailers" | "places"; visits?: Visit[]; retailers?: Retailer[] }>(null);
   const canDrill = allowed("dashboard.drilldown");
   /** A summary card only opens its list for users allowed to see it. */
@@ -465,8 +409,8 @@ function Dashboard({
   };
 
   const savedViews = useChartViews();
-  const savedRange = useReportRange();
-  const salesmanFilter = useSalesmanFilter();
+  const savedRange = useReportRange(currentUser?.id ?? "owner");
+  const salesmanFilter = useSalesmanFilter(currentUser?.id ?? "owner");
   // Without Adjust View everyone gets the standard report: last 30 days, all salesmen, usual charts.
   // Choices another user saved on this device must not hide figures from someone who cannot change them.
   const chartViews = canAdjust ? savedViews : { ...savedViews, views: DEFAULT_VIEWS };
@@ -484,12 +428,66 @@ function Dashboard({
     });
   const periodText = `${periodDate(range.from)} – ${periodDate(range.to)}`;
 
-  // Success rate and Satisfaction level follow the picked date range and salesmen, like the Outcome section.
-  const success = successSummary(periodVisits);
+  // Every card counts the picked date range and salesmen. Trends compare with the period of the same
+  // length just before it.
   const periodDays = Math.round((appDayStartMs(range.to) - appDayStartMs(range.from)) / 86400000) + 1;
   const prevTo = addDaysToDateKey(range.from, -1);
   const prevFrom = addDaysToDateKey(prevTo, -(periodDays - 1));
-  const successPrev = successSummary(filterVisitsForReport(visits, prevFrom, prevTo, activeSalesmen));
+  const prevVisits = filterVisitsForReport(visits, prevFrom, prevTo, activeSalesmen);
+  const success = successSummary(periodVisits);
+  const successPrev = successSummary(prevVisits);
+
+  // Today / this week / this month: the part of the picked period that falls in them. The comparison with
+  // the day, week or month before is only shown while the picked period reaches today.
+  const picked = activeSalesmen.length ? visits.filter((v) => activeSalesmen.includes(v.salesman)) : visits;
+  const reachesToday = range.to >= today;
+  const weekStart = addDaysToDateKey(today, -6);
+  const dayKey = (v: Visit) => appDateKey(v.date);
+  const visitsTodayList = periodVisits.filter((v) => dayKey(v) === today);
+  const visitsThisWeek = periodVisits.filter((v) => dayKey(v) >= weekStart && dayKey(v) <= today);
+  const visitsMonth = periodVisits.filter((v) => appMonthKey(v.date) === thisMonth);
+  const visitsYesterday = picked.filter((v) => dayKey(v) === yesterdayStr).length;
+  const visitsLastWeek = picked.filter((v) => dayKey(v) >= addDaysToDateKey(today, -13) && dayKey(v) < weekStart).length;
+  const visitsLastMonth = picked.filter((v) => appMonthKey(v.date) === lastMonth).length;
+
+  // Shops of the picked salesmen, plus any shop they visited in the period (as City wise Analysis counts them).
+  const visitedIds = new Set(periodVisits.map((v) => v.retailerId));
+  const salesmanNameById = new Map(salesmen.map((s) => [s.id, s.name]));
+  const scopedRetailers = retailers.filter(
+    (r) => !activeSalesmen.length || visitedIds.has(r.id) || activeSalesmen.includes(salesmanNameById.get(r.salesmanId ?? "") ?? "")
+  );
+  const visitedShops = scopedRetailers.filter((r) => visitedIds.has(r.id)).length;
+  const staleRetailers = scopedRetailers.filter((r) => !visitedIds.has(r.id));
+
+  const complaints = periodVisits.filter(isComplaintVisit);
+  const complaintsPrev = prevVisits.filter(isComplaintVisit);
+  const recovery = periodVisits.filter(isRecoveryVisit);
+  const recoveryPrev = prevVisits.filter(isRecoveryVisit);
+  const notMet = periodVisits.filter((v) => v.outcome === "Not Met");
+  const notMetPrev = prevVisits.filter((v) => v.outcome === "Not Met");
+
+  const retailerById = new Map(retailers.map((r) => [r.id, r]));
+  // The cities and areas visited: the card counts them, tapping it lists exactly those.
+  const placesFor = (list: Visit[]) => {
+    const cities = new Set<string>();
+    const areas = new Map<string, { name: string; cities: Set<string> }>();
+    list.forEach((v) => {
+      const r = retailerById.get(v.retailerId);
+      const city = visitCity(v, r);
+      if (city) cities.add(city);
+      const area = (v.area || r?.area || (r?.address || "").split(",")[0] || "").trim();
+      if (!area) return;
+      const entry = areas.get(area.toLowerCase()) ?? { name: area, cities: new Set<string>() };
+      if (city) entry.cities.add(city);
+      areas.set(area.toLowerCase(), entry);
+    });
+    return {
+      cities: Array.from(cities).sort((a, b) => a.localeCompare(b)),
+      areas: Array.from(areas.values(), (a) => ({ name: a.name, cities: Array.from(a.cities).sort().join(", ") })).sort((a, b) => a.name.localeCompare(b.name)),
+    };
+  };
+  const places = placesFor(periodVisits);
+  const placesPrev = placesFor(prevVisits);
 
   const dashboardCards: { id: string; label: string; el: React.ReactNode }[] = [
     { id: "visits-today", label: "Visits today", el: (
@@ -497,7 +495,7 @@ function Dashboard({
               label="Visits today"
               value={visitsTodayList.length}
               icon={<ClipboardList />}
-              trend={trendOf(visitsTodayList.length, visitsYesterdayList.length)}
+              trend={reachesToday ? trendOf(visitsTodayList.length, visitsYesterday) : undefined}
               trendCaption="vs yesterday"
               onClick={drillInto({ title: "Visits today", kind: "visits", visits: visitsTodayList })}
             />
@@ -507,7 +505,7 @@ function Dashboard({
               label="This week"
               value={visitsThisWeek.length}
               icon={<Clock />}
-              trend={trendOf(visitsThisWeek.length, visitsLastWeek.length)}
+              trend={reachesToday ? trendOf(visitsThisWeek.length, visitsLastWeek) : undefined}
               trendCaption="vs last week"
               onClick={drillInto({ title: "Visits this week", kind: "visits", visits: visitsThisWeek })}
             />
@@ -517,7 +515,7 @@ function Dashboard({
               label="This month"
               value={visitsMonth.length}
               icon={<CalendarIcon />}
-              trend={trendOf(visitsMonth.length, visitsLastMonth.length)}
+              trend={reachesToday ? trendOf(visitsMonth.length, visitsLastMonth) : undefined}
               trendCaption="vs last month"
               onClick={drillInto({ title: "Visits this month", kind: "visits", visits: visitsMonth })}
             />
@@ -535,41 +533,41 @@ function Dashboard({
     { id: "cities-areas", label: "Cities / Areas", el: (
               <StatCard
               label="Cities / Areas"
-              value={`${citiesMonth} / ${areasMonth}`}
+              value={`${places.cities.length} / ${places.areas.length}`}
               icon={<Building2 />}
-              trend={[trendOf(citiesMonth, citiesLastMonth), trendOf(areasMonth, areasLastMonth)]}
-              trendCaption="Cities / Areas vs last month"
-              onClick={drillInto({ title: "Cities / Areas this month", kind: "places" })}
+              trend={[trendOf(places.cities.length, placesPrev.cities.length), trendOf(places.areas.length, placesPrev.areas.length)]}
+              trendCaption="Cities / Areas vs previous period"
+              onClick={drillInto({ title: `Cities / Areas ${periodText}`, kind: "places" })}
             />
     ) },
     { id: "retailers", label: "Retailers", el: (
               <StatCard
               label="Retailers"
-              value={retailers.length}
+              value={scopedRetailers.length}
               icon={<Store />}
-              caption={`${activeRetailersThisMonth} active this month`}
-              onClick={drillInto({ title: "Retailers", kind: "retailers", retailers })}
+              caption={`${visitedShops} visited in period`}
+              onClick={drillInto({ title: "Retailers", kind: "retailers", retailers: scopedRetailers })}
             />
     ) },
     { id: "recovery-visits", label: "Recovery visits", el: (
               <StatCard
               label="Recovery visits"
-              value={recoveryMonth.length}
+              value={recovery.length}
               icon={<RotateCcw />}
-              trend={trendOf(recoveryMonth.length, recoveryLastMonth.length)}
-              trendCaption="vs last month"
-              onClick={drillInto({ title: "Recovery visits this month", kind: "visits", visits: recoveryMonth })}
+              trend={trendOf(recovery.length, recoveryPrev.length)}
+              trendCaption="vs previous period"
+              onClick={drillInto({ title: `Recovery visits ${periodText}`, kind: "visits", visits: recovery })}
             />
     ) },
     { id: "complaints", label: "Complaints", el: (
               <StatCard
               label="Complaints"
-              value={complaintsMonth.length}
+              value={complaints.length}
               icon={<AlertCircle />}
-              trend={trendOf(complaintsMonth.length, complaintsLastMonth.length)}
-              trendCaption="vs last month"
+              trend={trendOf(complaints.length, complaintsPrev.length)}
+              trendCaption="vs previous period"
               goodDirection="down"
-              onClick={drillInto({ title: "Complaints this month", kind: "visits", visits: complaintsMonth })}
+              onClick={drillInto({ title: `Complaints ${periodText}`, kind: "visits", visits: complaints })}
             />
     ) },
     { id: "needs-attention", label: "Needs attention", el: (
@@ -578,8 +576,8 @@ function Dashboard({
               value={staleRetailers.length}
               icon={<AlertTriangle />}
               accent="orange"
-              caption="not visited in 30+ days"
-              onClick={drillInto({ title: "Not visited in 30+ days", kind: "retailers", retailers: staleRetailers })}
+              caption="not visited in period"
+              onClick={drillInto({ title: `Not visited ${periodText}`, kind: "retailers", retailers: staleRetailers })}
             />
     ) },
     { id: "success-rate", label: "Success rate", el: (
@@ -607,12 +605,12 @@ function Dashboard({
     { id: "not-met-visit-again", label: "Not Met / Visit Again", el: (
               <StatCard
               label="Not Met / Visit Again"
-              value={notMetMonth.length}
+              value={notMet.length}
               icon={<Repeat2 />}
-              trend={trendOf(notMetMonth.length, notMetLastMonth.length)}
-              trendCaption="vs last month"
+              trend={trendOf(notMet.length, notMetPrev.length)}
+              trendCaption="vs previous period"
               goodDirection="down"
-              onClick={drillInto({ title: "Not Met / Visit Again this month", kind: "visits", visits: notMetMonth })}
+              onClick={drillInto({ title: `Not Met / Visit Again ${periodText}`, kind: "visits", visits: notMet })}
             />
     ) },
   ];
@@ -707,7 +705,9 @@ function Dashboard({
       )}
 
       <RecentVisitsSection
-        visits={visits}
+        visits={periodVisits}
+        until={range.to < today ? range.to : today}
+        periodText={periodText}
         retailers={retailers}
         days={settings.recentVisitsDays ?? 3}
         limit={settings.recentVisitsLimit ?? 30}
@@ -746,15 +746,15 @@ function Dashboard({
             ) : drill?.kind === "places" ? (
               <div className="space-y-3">
                 {[
-                  { title: "Cities", rows: placesMonth.cities.map((name) => ({ name, cities: "" })) },
-                  { title: "Areas", rows: placesMonth.areas },
+                  { title: "Cities", rows: places.cities.map((name) => ({ name, cities: "" })) },
+                  { title: "Areas", rows: places.areas },
                 ].map((list) => (
                   <section key={list.title}>
                     <h4 className="sticky top-0 bg-primary/10 px-3 py-1.5 text-xs font-bold text-primary backdrop-blur">
                       {list.title} ({list.rows.length})
                     </h4>
                     {list.rows.length === 0 ? (
-                      <EmptyHint text={`No ${list.title.toLowerCase()} visited this month.`} />
+                      <EmptyHint text={`No ${list.title.toLowerCase()} visited in this period.`} />
                     ) : (
                       <ol className="divide-y">
                         {list.rows.map((row, i) => (
@@ -801,8 +801,14 @@ function RecentVisitsSection({
   retailers,
   days,
   limit,
+  until,
+  periodText,
 }: {
+  /** Visits of the picked date range and salesmen. */
   visits: Visit[];
+  /** Last day the list counts back from: the end of the picked range, or today if that is earlier. */
+  until: string;
+  periodText: string;
   retailers: Retailer[];
   days: number;
   limit: number;
@@ -811,12 +817,12 @@ function RecentVisitsSection({
   const [visibleCount, setVisibleCount] = useState(10);
 
   const windowed = useMemo(() => {
-    const cutoff = Date.now() - days * 86400000;
-    return [...visits]
-      .filter((v) => new Date(v.date).getTime() >= cutoff)
+    const first = addDaysToDateKey(until, -(days - 1));
+    return visits
+      .filter((v) => appDateKey(v.date) >= first && appDateKey(v.date) <= until)
       .sort((a, b) => b.date.localeCompare(a.date))
       .slice(0, limit);
-  }, [visits, days, limit]);
+  }, [visits, days, limit, until]);
 
   // Offer only the salesmen who actually have visits in this list.
   const nameOf = (v: Visit) => v.salesman || "Unassigned";
@@ -854,7 +860,7 @@ function RecentVisitsSection({
         <div>
           <h3 className="font-semibold text-sm">Recent visits</h3>
           <p className="text-[0.625rem] text-muted-foreground mt-0.5">
-            Last {days} day{days === 1 ? "" : "s"} · up to {limit}
+            Last {days} day{days === 1 ? "" : "s"} of {periodText} · up to {limit}
           </p>
         </div>
         <div className="flex items-center gap-2">
@@ -896,7 +902,7 @@ function RecentVisitsSection({
                   </Button>
                 </PopoverContent>
               </Popover>
-              <span className="text-[0.625rem] text-muted-foreground">Only salesmen with visits in this list.</span>
+              <span className="text-[0.625rem] text-muted-foreground">Narrows this list further.</span>
             </div>
           )}
           {shown.length === 0 ? (
@@ -1062,7 +1068,7 @@ const STATUS_COLORS: Record<VisitStatus, string> = {
 };
 
 function OutcomeBadge({ outcome }: { outcome: Outcome }) {
-  return <span className={`text-[0.625rem] px-2 py-1 rounded-full font-medium ${OUTCOME_COLORS[outcome]}`}>{outcome}</span>;
+  return <span className={`text-[0.625rem] px-2 py-1 rounded-full font-medium ${OUTCOME_COLORS[outcome]}`}>{statusLabel(outcome)}</span>;
 }
 
 function StatusBadge({ status }: { status: VisitStatus }) {
@@ -1097,7 +1103,7 @@ const VISIT_EXPORT_COLUMNS: { key: string; label: string; get: (v: Visit, r?: Re
   { key: "salesman", label: "Salesman", get: (v) => v.salesman ?? "" },
   { key: "purpose", label: "Purpose", get: (v) => v.purpose ?? "" },
   { key: "visitStatus", label: "Visit Status", get: (v) => v.visitStatus ?? "" },
-  { key: "outcome", label: "Outcome", get: (v) => v.outcome ?? "" },
+  { key: "outcome", label: "Outcome", get: (v) => statusLabel(v.outcome ?? "") },
   { key: "activity", label: "Activity", get: (v) => v.activity ?? "" },
   { key: "notes", label: "Notes", get: (v) => v.notes ?? "" },
 ];
@@ -1280,7 +1286,7 @@ function VisitLog({
     let list = visits.filter((v) => {
       if (!q) return true;
       const r = retailerById.get(v.retailerId);
-      return [nameOf(v), v.salesman, v.purpose, v.notes, v.outcome, v.visitStatus, visitCity(v, r), visitArea(v, r)]
+      return [nameOf(v), v.salesman, v.purpose, v.notes, statusLabel(v.outcome), v.visitStatus, visitCity(v, r), visitArea(v, r)]
         .filter(Boolean)
         .some((s) => String(s).toLowerCase().includes(q));
     });
@@ -1314,7 +1320,7 @@ function VisitLog({
     else entries.sort((a, b) => a[0].localeCompare(b[0]));
     return entries.map(([key, items]) => ({
       key,
-      label: groupBy === "date" ? new Date(`${key}T00:00:00`).toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric", year: "numeric" }) : key,
+      label: groupBy === "date" ? new Date(`${key}T00:00:00`).toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric", year: "numeric" }) : groupBy === "outcome" ? statusLabel(key) : key,
       items,
     }));
   }, [sorted, groupBy, retailerById, sort]);
@@ -1534,6 +1540,22 @@ function VisitDialog({
   const [outcome, setOutcome] = useState<Outcome>("Successful");
   const [outcomeReason, setOutcomeReason] = useState("");
   const [notes, setNotes] = useState("");
+  const [askNewConnect, setAskNewConnect] = useState(false);
+  const closeRef = useRef<HTMLButtonElement>(null);
+  const me = accessStore.getUsers().find((u) => u.id === accessStore.getCurrentUserId()) ?? null;
+  const canOpenRetailers = can(me, "tab.retailers") && can(me, "module.retailers");
+
+  const pickPurpose = (value: string) => {
+    setPurpose(value);
+    // Opened a moment later, so the Enter key that picked the purpose does not also press Cancel.
+    if (value === "New connect") window.setTimeout(() => setAskNewConnect(true), 150);
+  };
+
+  const browseRetailers = () => {
+    setAskNewConnect(false);
+    closeRef.current?.click();
+    window.dispatchEvent(new CustomEvent(OPEN_RETAILERS_EVENT));
+  };
 
   const [syncVersion, setSyncVersion] = useState(0);
   useOnSync(() => setSyncVersion((v) => v + 1));
@@ -1570,7 +1592,7 @@ function VisitDialog({
     if (!retailerId) return toast.error("Please select a retailer");
     if (!date) return toast.error("Please select a visit date");
     if (purpose === "Other" && !otherPurpose.trim()) return toast.error("Please describe the purpose");
-    if (outcome === "Other" && !outcomeReason.trim()) return toast.error("Please give the reason for Other");
+    if (outcome === "Other" && !outcomeReason.trim()) return toast.error("Please give the reason for Other Reasons");
     const finalPurpose = purpose === "Other" ? otherPurpose.trim() : purpose;
     const p = finalPurpose.toLowerCase();
     const derivedActivity: VisitActivity = p.includes("recovery")
@@ -1694,10 +1716,10 @@ function VisitDialog({
         </div>
 
         <Field label="Purpose">
-          <Select value={purpose} onValueChange={setPurpose}>
+          <Select value={purpose} onValueChange={pickPurpose}>
             <SelectTrigger><SelectValue placeholder="Select purpose" /></SelectTrigger>
             <SelectContent>
-              {VISIT_PURPOSES.map((p) => <SelectItem key={p} value={p}>{p}</SelectItem>)}
+              {VISIT_PURPOSES.map((p) => <SelectItem key={p} value={p}>{statusLabel(p)}</SelectItem>)}
             </SelectContent>
           </Select>
         </Field>
@@ -1710,18 +1732,41 @@ function VisitDialog({
           <Select value={outcome} onValueChange={(v) => setOutcome(v as Outcome)}>
             <SelectTrigger><SelectValue /></SelectTrigger>
             <SelectContent>
-              {OUTCOMES.map((o) => <SelectItem key={o} value={o}>{o}</SelectItem>)}
+              {OUTCOMES.map((o) => <SelectItem key={o} value={o}>{statusLabel(o)}</SelectItem>)}
             </SelectContent>
           </Select>
         </Field>
         {outcome === "Other" && (
-          <Field label="Reason for Other">
-            <Input value={outcomeReason} onChange={(e) => setOutcomeReason(e.target.value)} placeholder="Enter reason for Other" />
+          <Field label="Specify reason">
+            <Input value={outcomeReason} onChange={(e) => setOutcomeReason(e.target.value)} placeholder="Enter reason" />
           </Field>
         )}
         <Field label="Notes"><Textarea value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Anything worth remembering..." rows={3} /></Field>
       </div>
       <DialogFooter><Button onClick={save} className="w-full">Save visit</Button></DialogFooter>
+      <DialogClose ref={closeRef} className="hidden" tabIndex={-1} aria-hidden />
+      <AlertDialog open={askNewConnect} onOpenChange={setAskNewConnect}>
+        <AlertDialogContent className="w-[calc(100%-2rem)] max-w-sm gap-0 overflow-hidden rounded-2xl border-0 p-0 shadow-2xl sm:rounded-2xl">
+          <div aria-hidden className="h-1.5 bg-primary" />
+          <div className="space-y-4 p-5">
+            <AlertDialogHeader className="items-center space-y-2 text-center sm:text-center">
+              <span aria-hidden className="flex h-14 w-14 items-center justify-center rounded-full bg-primary/10 text-primary ring-8 ring-primary/5">
+                <Store className="h-7 w-7" />
+              </span>
+              <AlertDialogTitle className="pt-2 text-lg font-bold">Is this really a New Connect?</AlertDialogTitle>
+              <AlertDialogDescription className="text-sm leading-relaxed">If Not then please Add Retailer first</AlertDialogDescription>
+            </AlertDialogHeader>
+            <AlertDialogFooter className="grid grid-cols-2 gap-2 sm:space-x-0">
+              <AlertDialogCancel className={`mt-0 h-11 rounded-full font-semibold ${canOpenRetailers ? "" : "col-span-2"}`}>Cancel</AlertDialogCancel>
+              {canOpenRetailers && (
+                <Button type="button" onClick={browseRetailers} className="h-11 rounded-full font-bold">
+                  <Plus className="mr-1 h-4 w-4" /> Add Retailer
+                </Button>
+              )}
+            </AlertDialogFooter>
+          </div>
+        </AlertDialogContent>
+      </AlertDialog>
     </DialogContent>
   );
 }
@@ -1823,12 +1868,14 @@ function presetRange(p: Exclude<RangePreset, "custom">) {
 }
 
 /** Report date range (weekly / monthly / quarterly / custom), remembered on this device. */
-function useReportRange() {
+function useReportRange(userId: string) {
+  // Each user gets back the range they last picked on this device, also after signing out.
+  const key = `${RANGE_KEY}_${userId}`;
   const [range, setRange] = useState<ReportRange>(() => ({ preset: "monthly", ...presetRange("monthly") }));
   useEffect(() => {
     try {
-      const raw = localStorage.getItem(RANGE_KEY);
-      if (!raw) return;
+      const raw = localStorage.getItem(key) ?? localStorage.getItem(RANGE_KEY);
+      if (!raw) return setRange({ preset: "monthly", ...presetRange("monthly") });
       const saved = JSON.parse(raw) as Partial<ReportRange>;
       if (saved.preset === "weekly" || saved.preset === "monthly" || saved.preset === "quarterly") {
         setRange({ preset: saved.preset, ...presetRange(saved.preset) });
@@ -1838,11 +1885,11 @@ function useReportRange() {
     } catch {
       /* keep the monthly default */
     }
-  }, []);
+  }, [key]);
   const commit = (next: ReportRange) => {
     setRange(next);
     try {
-      localStorage.setItem(RANGE_KEY, JSON.stringify(next));
+      localStorage.setItem(key, JSON.stringify(next));
     } catch {
       /* preference just won't persist */
     }
@@ -1873,21 +1920,22 @@ function useReportRange() {
 const SALESMEN_KEY = "ov_report_salesmen";
 
 /** Which salesmen the reports are limited to (none = all), remembered on this device. */
-function useSalesmanFilter() {
+function useSalesmanFilter(userId: string) {
+  const key = `${SALESMEN_KEY}_${userId}`;
   const [selected, setSelected] = useState<string[]>([]);
   useEffect(() => {
     try {
-      const raw = localStorage.getItem(SALESMEN_KEY);
+      const raw = localStorage.getItem(key) ?? localStorage.getItem(SALESMEN_KEY);
       const saved = raw ? (JSON.parse(raw) as unknown) : null;
       if (Array.isArray(saved)) setSelected(saved.filter((n): n is string => typeof n === "string"));
     } catch {
       /* start with all salesmen */
     }
-  }, []);
+  }, [key]);
   const commit = (next: string[]) => {
     setSelected(next);
     try {
-      localStorage.setItem(SALESMEN_KEY, JSON.stringify(next));
+      localStorage.setItem(key, JSON.stringify(next));
     } catch {
       /* preference just won't persist */
     }
@@ -2214,13 +2262,18 @@ function AdjustViewPanel({
   );
 }
 
-const KIND_LABELS: Record<VisitKind, string> = {
-  regular: "Regular Visits",
-  recovery: "Recovery Visits",
-  complaint: "Complaint Visits",
-  others: "Others Reasons",
-  notVisited: "Not Visited",
-  noUpdate: "No Update",
+const KIND_COLORS: Record<VisitKind, string> = {
+  "New connect": "bg-indigo-500",
+  Engagement: "bg-teal-600",
+  Complaint: "bg-rose-500",
+  "Order booking": "bg-emerald-600",
+  "Brand awareness": "bg-violet-500",
+  Marketing: "bg-sky-600",
+  Recovery: "bg-amber-500",
+  "Other Reasons": "bg-fuchsia-600",
+  "Not Visited": "bg-pink-400",
+  "No Update": "bg-slate-400",
+  "No Purpose": "bg-stone-500",
 };
 
 /** A blank or unrecognised outcome counts as "Other", never silently left out. */
@@ -2375,7 +2428,7 @@ function ReportsPanels({
     const cities = new Set<string>();
     const areas = new Set<string>();
     const shops = new Set<string>();
-    const kinds = { regular: 0, recovery: 0, complaint: 0, others: 0, notVisited: 0, noUpdate: 0 };
+    const kinds = Object.fromEntries(VISIT_KINDS.map((k) => [k, 0])) as Record<VisitKind, number>;
     let missingShop = 0;
     filtered.forEach((v) => {
       kinds[visitKind(v)]++;
@@ -2388,7 +2441,7 @@ function ReportsPanels({
       const area = (v.area || r?.area || (r?.address || "").split(",")[0] || "").trim();
       if (area) areas.add(area.toLowerCase());
     });
-    return { ...kinds, cities: cities.size, areas: areas.size, shops: shops.size, missingShop };
+    return { kinds, cities: cities.size, areas: areas.size, shops: shops.size, missingShop };
   }, [filtered, retailers]);
 
   const outcomeCounts = useMemo(() => {
@@ -2430,17 +2483,14 @@ function ReportsPanels({
     const kinds = new Map<string, number>();
     const outcomes = new Map<string, number>();
     (detail?.visits ?? []).forEach((v) => {
-      kinds.set(KIND_LABELS[visitKind(v)], (kinds.get(KIND_LABELS[visitKind(v)]) || 0) + 1);
+      kinds.set(visitKind(v), (kinds.get(visitKind(v)) || 0) + 1);
       const o = outcomeKey(v);
       outcomes.set(o, (outcomes.get(o) || 0) + 1);
     });
     return { kinds: Array.from(kinds), outcomes: Array.from(outcomes) };
   }, [detail]);
-  const openStatus = (label: string) => {
-    const kind = (Object.keys(KIND_LABELS) as VisitKind[]).find((k) => KIND_LABELS[k] === label);
-    setDetail({ title: `Visit Status · ${label}`, visits: filtered.filter((v) => visitKind(v) === kind) });
-  };
-  const openOutcome = (label: string) => setDetail({ title: `Outcome · ${label}`, visits: filtered.filter((v) => outcomeKey(v) === label) });
+  const openStatus = (label: string) => setDetail({ title: `Visit Status · ${label}`, visits: filtered.filter((v) => visitKind(v) === label) });
+  const openOutcome = (label: string) => setDetail({ title: `Outcome · ${statusLabel(label)}`, visits: filtered.filter((v) => outcomeKey(v) === label) });
   const openCity = (city: string) => {
     const t = cityReport.cities.get(city) ?? emptyCityTotals();
     setDetail({
@@ -2451,15 +2501,21 @@ function ReportsPanels({
   };
 
   // Each visit sits in exactly one part, so the parts add up to the number on the heading.
-  // Every part is listed, even at 0 (shown grey), so nothing seems to be missing.
-  const visitSegments = [
-    { key: KIND_LABELS.regular, count: activityCounts.regular, bg: "bg-indigo-500" },
-    { key: KIND_LABELS.recovery, count: activityCounts.recovery, bg: "bg-amber-500" },
-    { key: KIND_LABELS.complaint, count: activityCounts.complaint, bg: "bg-rose-500" },
-    { key: KIND_LABELS.others, count: activityCounts.others, bg: "bg-slate-500" },
-    { key: KIND_LABELS.notVisited, count: activityCounts.notVisited, bg: "bg-pink-400" },
-    { key: KIND_LABELS.noUpdate, count: activityCounts.noUpdate, bg: "bg-slate-400" },
-  ];
+  // Every New Visit purpose is listed, even at 0; "No Purpose" only when such visits exist.
+  const allVisitSegments = VISIT_KINDS.filter((k) => k !== "No Purpose" || activityCounts.kinds[k] > 0).map((k) => ({
+    key: k as string,
+    count: activityCounts.kinds[k],
+    bg: KIND_COLORS[k],
+  }));
+  // A Super User's Statuses Visibility choice, the same for every user.
+  const hidden = store.getSettings().hiddenStatuses;
+  const visitSegments = allVisitSegments.filter((s) => !hidden?.visit.includes(s.key));
+  const allOutcomeSegments = OUTCOMES.map((o) => ({ key: o as string, label: statusLabel(o), count: outcomeCounts[o], ...OUTCOME_SEG[o] }));
+  const outcomeSegments = allOutcomeSegments.filter((s) => !hidden?.outcome.includes(s.key));
+  const hiddenCount = (all: ChartSegment[], shownParts: ChartSegment[]) =>
+    all.reduce((n, s) => n + s.count, 0) - shownParts.reduce((n, s) => n + s.count, 0);
+  const hiddenNote = (n: number) =>
+    n > 0 && <span className="w-full">{n} visit{n === 1 ? " is" : "s are"} in statuses hidden by the Super User.</span>;
 
   const periodDate = (key: string) => formatAppDate(new Date(appDayStartMs(key)), { day: "numeric", month: "short", year: "numeric" });
   const byPickedSalesmen = (v: Visit) => selectedSalesmen.length === 0 || selectedSalesmen.includes(v.salesman);
@@ -2513,6 +2569,7 @@ function ReportsPanels({
       <CollapsibleSection compact title="Visit Status" badge={filtered.length} subtitle={selectionSummary}>
         <SegmentViews
           segments={visitSegments}
+          total={filtered.length}
           view={views.status}
           onSelect={openStatus}
           footer={
@@ -2523,6 +2580,7 @@ function ReportsPanels({
               {activityCounts.missingShop > 0 && (
                 <span>· <b className="text-foreground tabular-nums">{activityCounts.missingShop}</b> visit{activityCounts.missingShop === 1 ? "" : "s"} to Unassigned Shops</span>
               )}
+              {hiddenNote(hiddenCount(allVisitSegments, visitSegments))}
             </div>
           }
         />
@@ -2532,13 +2590,15 @@ function ReportsPanels({
       {shown.outcome && (
       <CollapsibleSection compact title="Outcome" badge={filtered.length} subtitle={selectionSummary}>
         <SegmentViews
-          segments={OUTCOMES.map((o) => ({ key: o, count: outcomeCounts[o], ...OUTCOME_SEG[o] }))}
+          segments={outcomeSegments}
+          total={filtered.length}
           view={views.outcome}
           onSelect={openOutcome}
           footer={
             <div className="flex flex-wrap gap-x-4 gap-y-0.5 border-t pt-1.5 text-xs">
               <span>Success rate <b className="tabular-nums text-emerald-700 dark:text-emerald-300">{success.successRate}%</b> <span className="text-[0.625rem] text-muted-foreground">({success.successful.length} Successful of {success.total} visits)</span></span>
               <span>Satisfaction level <b className="tabular-nums text-teal-700 dark:text-teal-300">{success.satisfactionLevel}%</b> <span className="text-[0.625rem] text-muted-foreground">({success.satisfactory.length} Satisfactory of {success.total} visits)</span></span>
+              {hiddenNote(hiddenCount(allOutcomeSegments, outcomeSegments))}
             </div>
           }
         />
@@ -2605,7 +2665,7 @@ function ReportsPanels({
                                 {formatAppDateTime(v.date)} · {v.salesman || "—"}
                               </div>
                               <div className="mt-0.5 text-[0.6875rem]">
-                                {KIND_LABELS[visitKind(v)]}{v.purpose ? ` · ${v.purpose}` : ""}
+                                {visitKind(v)}{v.purpose && v.purpose !== visitKind(v) ? ` · ${v.purpose}` : ""}
                               </div>
                             </div>
                             <OutcomeBadge outcome={v.outcome} />
@@ -2644,7 +2704,7 @@ const OUTCOME_SEG: Record<Outcome, { bg: string }> = {
   Other: { bg: "bg-sky-500" },
 };
 
-type ChartSegment = { key: string; count: number; bg: string };
+type ChartSegment = { key: string; label?: string; count: number; bg: string };
 /** Which views a report card shows, and how opaque the tile / bar colours are (percent). */
 type ChartView = { tiles: boolean; bars: boolean; opacity: number };
 type ChartToggle = "tiles" | "bars";
@@ -2695,14 +2755,17 @@ function SegmentViews({
   view,
   footer,
   onSelect,
+  total: wholeTotal,
 }: {
+  /** What the percentages are measured against, when some parts are hidden. */
+  total?: number;
   segments: ChartSegment[];
   view: ChartView;
   footer?: React.ReactNode;
   onSelect?: (key: string) => void;
 }) {
   const [active, setActive] = useState<string | null>(null);
-  const total = segments.reduce((n, s) => n + s.count, 0);
+  const total = wholeTotal ?? segments.reduce((n, s) => n + s.count, 0);
   const pct = (n: number) => (total ? Math.round((n / total) * 100) : 0);
   const max = Math.max(1, ...segments.map((s) => s.count));
   const hover = (key: string | null) => ({ onPointerEnter: () => setActive(key), onPointerLeave: () => setActive(null) });
@@ -2722,13 +2785,13 @@ function SegmentViews({
               type="button"
               {...hover(s.key)}
               onClick={() => onSelect?.(s.key)}
-              title={`${s.key}: ${s.count} (${pct(s.count)}%) - tap to see the visits`}
+              title={`${s.label ?? s.key}: ${s.count} (${pct(s.count)}%) - tap to see the visits`}
               className={`relative isolate flex min-h-[56px] flex-col justify-between overflow-hidden rounded-lg px-2.5 py-2 text-left transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
                 view.opacity < 75 ? "text-foreground" : "text-white"
               } ${dim(s.key)} ${active === s.key ? "ring-2 ring-foreground/40" : ""} ${i === visible.length - 1 && visible.length % 2 === 1 ? "col-span-2" : ""}`}
             >
               <span aria-hidden className={`absolute inset-0 -z-10 ${s.bg}`} style={{ opacity: view.opacity / 100 }} />
-              <span className="text-[0.6875rem] leading-tight">{s.key}</span>
+              <span className="text-[0.6875rem] leading-tight">{s.label ?? s.key}</span>
               <span className="text-lg font-semibold leading-none tabular-nums">
                 {s.count} <span className="text-[0.6875rem] font-normal opacity-90">{pct(s.count)}%</span>
               </span>
@@ -2745,7 +2808,7 @@ function SegmentViews({
         <li key={s.key} {...hover(s.key)} className={`rounded transition ${dim(s.key)} ${active === s.key ? "bg-muted" : ""}`}>
           <button type="button" onClick={() => onSelect?.(s.key)} className="block w-full rounded px-1 text-left" title="Tap to see the visits">
             <div className="flex items-baseline justify-between gap-2 text-[0.6875rem] leading-4">
-              <span className="min-w-0 truncate">{s.key}</span>
+              <span className="min-w-0 truncate">{s.label ?? s.key}</span>
               <span className="shrink-0">
                 <b className="font-semibold tabular-nums">{s.count}</b>{" "}
                 <span className="text-muted-foreground tabular-nums">{pct(s.count)}%</span>
@@ -4880,6 +4943,11 @@ function Team({
   const canSeeShops = allowed("module.retailers");
   const canSeeSalesmen = allowed("setting.salesmen");
   const [sub, setSub] = useState<"retailers" | "salesmen">("retailers");
+  useEffect(() => {
+    const go = () => setSub("retailers");
+    window.addEventListener(OPEN_RETAILERS_EVENT, go);
+    return () => window.removeEventListener(OPEN_RETAILERS_EVENT, go);
+  }, []);
   const active = canSeeShops && canSeeSalesmen ? sub : canSeeShops ? "retailers" : canSeeSalesmen ? "salesmen" : null;
 
   const subTab = (id: "retailers" | "salesmen", label: string, count: number) => (
@@ -5599,8 +5667,8 @@ function SettingsPanel({
       {allow("setting.recentVisits") && (
         <SettingsSection title="Recent Visits Window" icon={<Clock className="w-4 h-4 text-muted-foreground" />}>
           <p className="text-xs text-muted-foreground">
-            Controls the Dashboard's Recent Visits list for every user: shows visits from the last N days, capped at a
-            maximum quantity — whichever limit is hit first.
+            Controls the Dashboard's Recent Visits list for every user: shows visits from the last N days of the selected
+            date range, capped at a maximum quantity — whichever limit is hit first.
           </p>
           <div className="grid grid-cols-2 gap-3">
             <Field label="Days">

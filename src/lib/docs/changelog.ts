@@ -16,6 +16,18 @@ const Fixed = (area: string, text: string): Change => ({ type: "Fixed", area, te
 
 export const RELEASES: Release[] = [
   {
+    date: "2026-12-08",
+    title: "One date range on Home, Other Reasons and Statuses Visibility",
+    changes: [
+      Improved("Visits", "Other is now shown as Other Reasons in Purpose and Outcome; Visit Status counts it together with time-off entries."),
+      New("Visits", "Choosing New connect asks you to confirm, with an Add Retailer button."),
+      New("Access", "Statuses Visibility: a Super User chooses which Visit Status and Outcome parts Home shows to all users."),
+      Improved("Home", "All cards, reports and Recent visits count the chosen date range and salesmen."),
+      Improved("Home", "Each user gets back their last chosen range and salesmen after signing out."),
+      Improved("Reports", "Visit Status is split by the Purpose choices of New Visit; Complaints and Recovery cards match it."),
+    ],
+  },
+  {
     date: "2026-12-06",
     title: "Documents, menus, Login Records, backup, safer reports and report popups",
     changes: [

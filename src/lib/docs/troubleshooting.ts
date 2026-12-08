@@ -29,10 +29,12 @@ export const troubleshooting: DocData = {
     ]),
     area("Counts and reports", [
       ["New visits are missing from Reports", "The coloured box above Reports: its period and salesmen.", "Tap \"Include up to today\" or \"Show all salesmen\", or tap Change."],
-      ["A summary card and Reports show different numbers", "Most cards count this month. Reports count the chosen period.", "Compare with the \"Selected period\" card."],
+      ["Today, This week or This month shows fewer than expected", "Cards count only inside the chosen period and salesmen.", "Tap Change on the coloured box, or Include up to today."],
       ["Visits tab shows few or no visits", "The period buttons and the salesmen button.", "Choose This month, All time or Custom, and tick the salesmen."],
       ["A city is missing from City wise Analysis", "Only cities marked on the visits of the chosen period and salesmen are shown.", "Tap Change or Show all salesmen to widen the counts, or check the City entered on the visit or shop."],
       ["A tile is missing in Visit Status or Outcome", "Tiles show only parts that have at least one visit; the bars list every part.", "Widen the period or salesmen, or look at the bar for that part, which shows 0."],
+      ["A status is not on Home at all", "The note \"in statuses hidden by the Super User\" under Visit Status or Outcome.", "A Super User ticks it in Settings › User Management › Statuses Visibility, then Apply for all users."],
+      ["Complaints card is lower than Complaints in Outcome", "The card counts the Complaint purpose; Outcome counts how visits ended.", "Nothing is wrong. Tap each to see its visits."],
       ["One city appears under two spellings", "Capitals are matched for you; different spellings are not.", "Team › Retailers: edit the shop and correct its City."],
       ["A visit shows \"Unknown shop\"", "That shop was deleted from Retailers.", "The old visit cannot be linked again. Record new visits against the shop that is in the list."],
       ["Many shops counted with no city", "The City box of those shops is empty.", "Team › Retailers: edit the shop and enter its City."],
@@ -40,7 +42,8 @@ export const troubleshooting: DocData = {
     ]),
     area("Visits and Planner", [
       ["The shop is not in the New Visit list", "A shop must be added first, and be one you may see.", "Add it in Team › Retailers."],
-      ["\"Please give the reason for Other\"", "Outcome or Purpose is set to Other.", "Type the reason in the box below it."],
+      ["\"Is this really a New Connect?\" appears", "Purpose was set to New connect.", "Tap Cancel to keep it, or Add Retailer to add the shop first. Add Retailer closes the visit form."],
+      ["\"Please give the reason for Other Reasons\"", "Outcome is set to Other Reasons.", "Type the reason in the box below it."],
       ["Cannot add shops on an earlier date", "Past days cannot be planned.", "Plan today or a later date."],
       ["\"Already planned\" window appears", "The shop is planned within 7 days of that date.", "Cancel, Ignore (add as normal) or Add Additional (extra visit)."],
       ["\"No salesman linked\" in Planner", "Your account has no salesman.", "Ask a Super User to link one."],

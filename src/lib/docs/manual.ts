@@ -1,3 +1,4 @@
+import { statusLabel } from "../report-counts";
 // User Manual: every screen, button and rule in full.
 // The access table at the end is built from the app's own permission list and level defaults.
 
@@ -128,24 +129,24 @@ export function manual(): DocData {
       ),
       chapter(
         "5. Home",
-        { p: "Home greets you, offers New Visit and Adjust View, and shows summary cards. Tap a card to open the list behind it." },
+        { p: "Home greets you, offers New Visit and Adjust View, and shows summary cards. Every card, report and the Recent visits list count the date range and salesmen chosen in Adjust View. Trend arrows compare with the period just before; Today, This week and This month show them only while the period reaches today. Tap a card to open the list behind it." },
         {
           table: {
             head: ["Card", "What it counts"],
             widths: [1.1, 2.9],
             rows: [
-              ["Visits today", "Visits dated today, compared with yesterday."],
-              ["This week", "Visits in the last 7 days, compared with the 7 days before."],
-              ["This month", "Visits this month, compared with last month."],
-              ["Selected period", "Visits in the period chosen for Reports."],
-              ["Cities / Areas", "Different cities and areas visited this month."],
-              ["Retailers", "Shops in your list, and how many were visited this month."],
-              ["Recovery visits", "Visits this month whose purpose is recovery."],
-              ["Complaints", "Visits this month with a complaint purpose or outcome. Fewer is better."],
-              ["Needs attention", "Shops not visited in more than 30 days, or never."],
+              ["Visits today", "Visits dated today, if today is inside the period."],
+              ["This week", "Visits of the last 7 days that fall inside the period."],
+              ["This month", "Visits of this month that fall inside the period."],
+              ["Selected period", "All visits in the chosen period."],
+              ["Cities / Areas", "Different cities and areas visited in the period."],
+              ["Retailers", "Shops of the chosen salesmen (all shops when none is chosen), and how many were visited in the period."],
+              ["Recovery visits", "Visits in the period with the Recovery purpose."],
+              ["Complaints", "Visits in the period with the Complaint purpose. Fewer is better."],
+              ["Needs attention", "Shops not visited during the period."],
               ["Success rate", "Successful outcomes only, out of all visits in the selected salesmen and date range, compared with the period before it."],
               ["Satisfaction level", "Satisfactory outcomes only, out of the same visits."],
-              ["Not Met / Visit Again", "Visits this month with the outcome Not Met."],
+              ["Not Met / Visit Again", "Visits in the period with the outcome Not Met."],
             ],
           },
         },
@@ -154,16 +155,16 @@ export function manual(): DocData {
           list: [
             "Cards: show all, or only the cards you tick. Reposition Cards changes their order: drag a name or use the arrow keys.",
             "Salesmen: count everyone together, or only the salesmen you pick.",
-            "Date Range: From and To for Reports, at most one year.",
+            "Date Range: From and To for the whole Home screen, at most one year.",
             "Charts: show Tiles, Bars or both, and set the strength of the colours.",
-            "These choices are remembered on the device.",
+            "These choices are remembered for each user on the device, also after signing out.",
           ],
         },
         { p: "Reports & Analysis" },
         {
           list: [
             "The coloured box shows the period and salesmen counted. Change, Include up to today and Show all salesmen adjust them.",
-            "Visit Status splits entries into Regular Visits, Complaint Visits, Recovery Visits, Others Reasons, Not Visited and No Update. Each entry is counted once. A tile appears only when its part has at least one visit; the bars beside it list every part, including those at 0.",
+            `Visit Status splits entries by the Purpose chosen in New Visit (${VISIT_PURPOSES.map(statusLabel).join(", ")}; Other Reasons also holds time-off entries), plus Not Visited, No Update and, where a visit has none, No Purpose. A Super User can hide parts of Visit Status and Outcome for everyone with Statuses Visibility in User Management. Each entry is counted once. A tile appears only when its part has at least one visit; the bars beside it list every part, including those at 0.`,
             "Outcome splits the visits by what came of them, each as a percentage of all visits counted. Successful and Satisfactory are separate outcomes.",
             "Tap any Visit Status tile, Outcome tile or city to see the visits behind its count: shop, city and area, date, salesman, visit type and outcome. The list follows the period and salesmen counted.",
             "City wise Analysis lists only the cities marked on the visits of the chosen period and salesmen, so each user sees their own cities. For each it shows shops visited once, visited more than once, and not visited.",
@@ -171,7 +172,7 @@ export function manual(): DocData {
             "Export CSV saves the visits to a spreadsheet file: choose the dates and the columns.",
           ],
         },
-        { p: "Recent visits lists the latest visits. You can show one salesman's, and Show more brings the next ones. Settings decides how many days and visits it holds." },
+        { p: "Recent visits lists the latest visits of the chosen period and salesmen: the last days of the period (counted back from its end, or from today if earlier). Select Salesmen narrows it further, and Show more brings the next ones. Settings decides how many days and visits it holds." },
       ),
       chapter(
         "6. Recording a visit",
@@ -185,13 +186,21 @@ export function manual(): DocData {
               ["Retailer", "Type to search by shop, owner, city, area, address or phone. Sort A to Z or area wise."],
               ["Salesman", "Filled in from the shop's assigned salesman."],
               ["City and Area", "Filled in from the shop. Change them if the visit was elsewhere."],
-              ["Purpose", `${VISIT_PURPOSES.join(", ")}. With Other, write the purpose.`],
-              ["Outcome", `${OUTCOMES.join(", ")}. With Other, write the reason.`],
+              ["Purpose", `${VISIT_PURPOSES.map(statusLabel).join(", ")}. With Other Reasons, write the purpose. Choosing New connect asks you to confirm, with an Add Retailer button that opens Team, Retailers.`],
+              ["Outcome", `${OUTCOMES.map(statusLabel).join(", ")}. With Other Reasons, write the reason.`],
               ["Notes", "Anything worth remembering."],
             ],
           },
         },
-        { p: "Tap Save visit. It is saved on the device at once and uploaded when there is internet. A purpose containing \"recovery\" or \"complaint\" is counted as a recovery or complaint visit." },
+        { p: "Tap Save visit. It is saved on the device at once and uploaded when there is internet. Visit Status counts the visit under its Purpose; a typed purpose containing \"recovery\" or \"complaint\" counts as Recovery or Complaint." },
+        { p: "New connect" },
+        {
+          list: [
+            "Choosing New connect under Purpose opens the question \"Is this really a New Connect?\".",
+            "Cancel closes the question and keeps New connect selected.",
+            "Add Retailer closes the visit form (what was typed is not kept) and opens Team › Retailers, where you tap Add. The button shows only if your access includes Retailers.",
+          ],
+        },
         { note: "A shop must already be in Team › Retailers before a visit can be recorded for it." },
       ),
       chapter(
@@ -313,6 +322,7 @@ export function manual(): DocData {
             "Add user: name, User ID, email (optional), level, 4-digit PIN and, for Agent, Member or Guest, the linked salesmen.",
             "Access: tick or untick each tab, section and action. Salesmen: choose whose data the user sees.",
             "Sort users by role, A to Z, or your own manual order.",
+            "Statuses Visibility, beside the sort list: untick a Visit Status or Outcome part to hide it on Home, then tap Apply for all users. It is for Super Users only and reaches other devices through sync. No visits are removed and totals and percentages do not change; Home notes how many visits are in hidden statuses.",
             "Access view-only mode lets a user look at their own access, after their PIN.",
             "PIN reset requests appear at the top. Confirm who is asking, then set a new PIN or dismiss.",
             "Logout beside a user, or Logout all users, signs them out once, for example after an update. It reaches a device when it is online with the latest version.",
@@ -331,7 +341,7 @@ export function manual(): DocData {
             "Menu size: Small shows icons only, Medium icons and names, Large bigger icons and names.",
           ],
         },
-        { p: "Recent Visits Window: how many days and how many visits the Home list holds. Security: change your PIN, or Lock app. Recent Visits Window, Security and Danger zone each fold open and shut when you tap their heading." },
+        { p: "Recent Visits Window: how many days (counted back from the end of the chosen period) and how many visits the Home list holds. Security: change your PIN, or Lock app. Recent Visits Window, Security and Danger zone each fold open and shut when you tap their heading." },
         { p: "Backup & Restore (Super Users)" },
         {
           list: [
