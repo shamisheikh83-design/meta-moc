@@ -24,7 +24,7 @@ export const troubleshooting: DocData = {
       ["A tab or button is missing", "Your access level may not include it.", "Ask a Super User to check Settings › User Management."],
       ["The menu shows only icons", "Menu size is Small, or the side panel is closed.", "Tap the arrow on the side panel, or choose Medium under Settings › Appearance › View & Text Size."],
       ["Letters are too small or too big", "Your own view settings.", "Settings › Appearance › View & Text Size: change Text size, or tap Reset."],
-      ["The Documents section or one document is missing", "Only Super Users see documents unless a Super User allows it.", "Ask a Super User to switch it on in User Management, under \"Documents (in Settings)\"."],
+      ["The Documents section or one document is missing", "Only the first Super User sees documents unless that account allows it.", "Ask the first Super User to switch it on with Documents & Version beside your name in User Management."],
       ["The Login Records tab is missing", "It is off for everyone except Super Users.", "A Super User turns it on in User Management, under \"Login Records tab\"."],
     ]),
     area("Counts and reports", [
@@ -44,7 +44,7 @@ export const troubleshooting: DocData = {
     area("Visits and Planner", [
       ["A shop cannot be found by its area", "Team › Retailers › Show › Missing area.", "Edit the shop and enter its Area. Areas written on visits are also searched."],
       ["A New or Updated flag will not go away", "Flags clear for each user separately.", "Tap the flag, then Acknowledge, or use Acknowledge all shown."],
-      ["Build & Version is not in Settings", "Only Super Users see it unless it is allowed.", "A Super User switches it on in User Management, under \"Build & Version\"."],
+      ["Build & Version is not in Settings", "Only the first Super User sees it unless that account allows it.", "Ask the first Super User to switch it on with Documents & Version beside your name."],
       ["The shop is not in the New Visit list", "A shop must be added first, and be one you may see.", "Add it in Team › Retailers."],
       ["\"Is this really a New Connect?\" appears", "Purpose was set to New connect.", "Tap Cancel to keep it, or Add Retailer to add the shop first. Add Retailer closes the visit form."],
       ["\"Please give the reason for Other Reasons\"", "Outcome is set to Other Reasons.", "Type the reason in the box below it."],

@@ -18,6 +18,9 @@ import {
   allPermissionIds,
   accessStore,
   effectivePermissions,
+  isOwnerOnly,
+  ownerUserId,
+  setOwnerGrants,
   superAdmins,
   createUser,
   changeRole,
@@ -341,6 +344,62 @@ function SignInPanel({ users, onChanged }: { users: AppUser[]; onChanged: () => 
   );
 }
 
+/* --------------- documents and build & version --------------- */
+const OWNER_ITEMS = PERMISSION_CATALOG.flatMap((g) => g.items).filter((i) => isOwnerOnly(i.id));
+
+/** The first Super User's switches: who else may open Documents and Build & Version. */
+function OwnerAccessDialog({ user, onChanged }: { user: AppUser; onChanged: () => void }) {
+  const [open, setOpen] = useState(false);
+  const [on, setOn] = useState<string[]>([]);
+
+  const openChange = (next: boolean) => {
+    if (next) setOn(user.ownerGrants ?? []);
+    setOpen(next);
+  };
+
+  const save = () => {
+    setOwnerGrants(user.id, on);
+    toast.success(`Documents and Build & Version updated for ${user.name}`);
+    setOpen(false);
+    onChanged();
+  };
+
+  const count = (user.ownerGrants ?? []).length;
+
+  return (
+    <Dialog open={open} onOpenChange={openChange}>
+      <DialogTrigger asChild>
+        <Button size="sm" variant="outline" className="h-8 text-xs">
+          <Lock className="mr-1 h-3.5 w-3.5" /> Documents &amp; Version{count ? ` (${count})` : ""}
+        </Button>
+      </DialogTrigger>
+      <DialogContent className="max-h-[calc(100dvh-1rem)] w-[calc(100%-1rem)] max-w-md overflow-y-auto rounded-xl p-4 sm:p-6">
+        <DialogHeader>
+          <DialogTitle>Documents &amp; Version · {user.name}</DialogTitle>
+        </DialogHeader>
+        <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
+          <span>Only you can change these. Off means hidden for this user.</span>
+          <button type="button" className="shrink-0 underline" onClick={() => setOn(on.length === OWNER_ITEMS.length ? [] : OWNER_ITEMS.map((i) => i.id))}>
+            toggle all
+          </button>
+        </div>
+        <div className="divide-y rounded-xl border">
+          {OWNER_ITEMS.map((item) => (
+            <label key={item.id} className="flex cursor-pointer items-center justify-between gap-3 px-3 py-2 text-sm">
+              <span>
+                {item.label}
+                <span className="block text-[0.6875rem] text-muted-foreground">{item.where}</span>
+              </span>
+              <Switch checked={on.includes(item.id)} onCheckedChange={(v) => setOn((list) => (v ? [...list, item.id] : list.filter((id) => id !== item.id)))} />
+            </label>
+          ))}
+        </div>
+        <DialogFooter><Button className="w-full" onClick={save}>Save</Button></DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
 /* --------------- statuses visibility --------------- */
 /** Which Visit Status parts, outcomes and cards the Dashboard shows: for all users, for me, or for chosen users. */
 function StatusVisibilityDialog({ users, currentUser }: { users: AppUser[]; currentUser: AppUser }) {
@@ -582,6 +641,7 @@ function SuperUserPanel({
                 {u.pinResetRequestedAt && <PinResetRequestDialog user={u} onChanged={onChanged} />}
                 {u.role !== "Super Admin" && <LogoutDialog users={[u]} onChanged={onChanged} />}
                 <PermissionsDialog user={u} onChanged={onChanged} />
+                {currentUser.id === ownerUserId(users) && u.id !== currentUser.id && <OwnerAccessDialog user={u} onChanged={onChanged} />}
                 {isScopedRole(u.role) && <SalesmenDialog user={u} onChanged={onChanged} />}
                 <EditUserDialog user={u} onChanged={onChanged} />
                 <TransferDataDialog user={u} users={users} onChanged={onChanged} />
@@ -836,7 +896,7 @@ function AddUserDialog({ onChanged, supersCount }: { onChanged: () => void; supe
             </Select>
           </Row>
           {role === "Super Admin" ? (
-            <p className="text-xs text-muted-foreground">Super Users are linked to every feature automatically.</p>
+            <p className="text-xs text-muted-foreground">Super Users are linked to every feature automatically, apart from Documents and Build &amp; Version.</p>
           ) : (
             <>
               {profileId && (
@@ -879,7 +939,7 @@ function PermissionsDialog({ user, onChanged }: { user: AppUser; onChanged: () =
         <DialogHeader><DialogTitle>{user.name} · {user.role}</DialogTitle></DialogHeader>
         {isSuper ? (
           <p className="text-xs text-muted-foreground">
-            Super Users are always synced with every tab, module, feature, status, report and setting.
+            Super Users have every tab, module, feature, status, report and setting. Documents and Build &amp; Version are switched on by the first Super User.
           </p>
         ) : (
           <PermissionChecklist value={perms} onChange={setPerms} />
@@ -1165,7 +1225,7 @@ function PermissionChecklist({ value, onChange, wide }: { value: string[]; onCha
 
   return (
     <div className={wide ? "gap-3 sm:columns-2 lg:columns-3 [&>div]:mb-3 [&>div]:break-inside-avoid" : "space-y-3"}>
-      {PERMISSION_CATALOG.map((group) => (
+      {PERMISSION_CATALOG.filter((group) => !group.items.every((i) => isOwnerOnly(i.id))).map((group) => (
         <div key={group.id} className="rounded-lg border p-2">
           <div className="flex items-center justify-between mb-1.5">
             <span className="text-xs font-semibold">

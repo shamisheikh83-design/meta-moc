@@ -26,6 +26,7 @@ export const RELEASES: Release[] = [
       Improved("Settings", "Recent Visits Window, Security and Danger zone start closed."),
       New("Settings", "Build & Version section with version, build, serial number and release history."),
       New("Documents", "Build, Version & Serialization document."),
+      Improved("Access", "Documents and Build & Version are shown only to the first Super User, who switches them on for others, the other Super User included."),
     ],
   },
   {

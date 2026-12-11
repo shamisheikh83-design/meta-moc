@@ -15,7 +15,7 @@ const accessSection = (): DocSection => ({
   title: "Appendix: what each level can do at first",
   blocks: [
     {
-      p: "Where each level starts. A Super User can change any switch for one user, or build a custom profile. Super Users always have everything. Everyone can open Settings, and only Super Users manage users.",
+      p: "Where each level starts. A Super User can change any switch for one user, or build a custom profile. Super Users have everything, except that Documents and Build & Version belong to the first Super User, who switches them on for others (the Super User column below shows that first account). Everyone can open Settings, and only Super Users manage users.",
     },
     ...PERMISSION_CATALOG.flatMap((group) => [
       { p: group.label },
@@ -332,6 +332,7 @@ export function manual(): DocData {
           list: [
             "Add user: name, User ID, email (optional), level, 4-digit PIN and, for Agent, Member or Guest, the linked salesmen.",
             "Access: tick or untick each tab, section and action. Salesmen: choose whose data the user sees.",
+            "Documents & Version, beside each other user (shown only to the first Super User): switches for each document and for Build & Version. They are off for everyone, the other Super User included, until switched on.",
             "Sort users by role, A to Z, or your own manual order.",
             "Statuses Visibility, beside the sort list (Super Users only): untick any Visit Status part, Outcome or Dashboard Card to hide it on Home, then choose Apply For Me (only you), Apply to Selection (tick the users; you are always included) or Apply for all users (replaces any individual choices). A choice made for a user comes before the one for all users. It reaches other devices through sync. No visits are removed and totals and percentages do not change; Home notes how many visits are in hidden statuses.",
             "Custom profiles opens a wide window: profile details across the top and the permission groups in columns.",
@@ -364,8 +365,8 @@ export function manual(): DocData {
           ],
         },
         { note: "Keep backup files private: they hold account records, shop names and phone numbers." },
-        { p: "Documents: Troubleshooting chart, User Guide, User Manual, Change Log and Build, Version & Serialization. Each has Download PDF, and Download all makes one PDF. Only Super Users see them unless a Super User allows a document for a user." },
-        { p: "Build & Version (bottom of Settings): the version, build, serial number, build time, source commit and this device's ID, and the history of every release. Only Super Users see it unless it is switched on for a user in User Management." },
+        { p: "Documents: Troubleshooting chart, User Guide, User Manual, Change Log and Build, Version & Serialization. Each has Download PDF, and Download all makes one PDF. Only the first Super User sees them until that account switches a document on for a user." },
+        { p: "Build & Version (bottom of Settings): the version, build, serial number, build time, source commit and this device's ID, and the history of every release. Only the first Super User sees it until that account switches it on for a user." },
         { p: "Danger zone: Erase all data clears everything stored on this device, after your PIN. Make sure changes have uploaded and take a backup first." },
       ),
       chapter(

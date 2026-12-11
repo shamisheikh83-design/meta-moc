@@ -186,6 +186,8 @@ export type AppUser = {
    * that stamp arrived signs out once; signing in afterwards works as usual.
    */
   logoutAt?: string;
+  /** Documents and Build & Version switches turned on for this user by the first Super User. */
+  ownerGrants?: string[];
   /** Custom access level profile this user follows. Cleared when their access is edited by hand. */
   profileId?: string;
   createdAt: string;
@@ -315,13 +317,29 @@ export function setAccessUserManualOrder(userIds: string[]) {
   if (typeof window !== "undefined") localStorage.setItem(K_USER_MANUAL_ORDER, JSON.stringify(userIds));
 }
 
-/** Super Admins are always synced to every feature/module in the catalog. */
+/**
+ * Documents and Build & Version belong to the first Super User. Everyone else, the other
+ * Super User included, has only what that account switches on for them.
+ */
+export const isOwnerOnly = (permission: string) => permission.startsWith("docs.") || permission.startsWith("build.");
+
+/** The Super User account made first. */
+export function ownerUserId(users: AppUser[] = accessStore.getUsers()): string | undefined {
+  return superAdmins(users).sort((a, b) => a.createdAt.localeCompare(b.createdAt))[0]?.id;
+}
+
+export function setOwnerGrants(userId: string, grants: string[]) {
+  accessStore.setUsers(accessStore.getUsers().map((u) => (u.id === userId ? { ...u, ownerGrants: grants.filter(isOwnerOnly) } : u)));
+}
+
+/** Super Admins are synced to every feature, apart from the first Super User's own sections. */
 export function effectivePermissions(user: AppUser | null): string[] {
   if (!user) return allPermissionIds(); // no users configured yet → owner mode
-  if (user.role === "Super Admin") return allPermissionIds();
+  if (user.id === ownerUserId()) return allPermissionIds();
   // Accounts saved earlier may still list switches that have since been removed.
   const known = new Set(allPermissionIds());
-  return user.permissions.filter((p) => known.has(p));
+  const own = user.role === "Super Admin" ? allPermissionIds() : user.permissions.filter((p) => known.has(p));
+  return [...own.filter((p) => !isOwnerOnly(p)), ...(user.ownerGrants ?? []).filter((p) => known.has(p) && isOwnerOnly(p))];
 }
 
 export function can(user: AppUser | null, permission: string): boolean {

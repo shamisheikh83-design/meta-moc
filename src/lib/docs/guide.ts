@@ -63,7 +63,8 @@ export const guide: DocData = {
       "Recent Visits Window and Security: the Recent visits list, your PIN and Lock app. Both and Danger zone start closed; tap a heading to open.",
       "Backup & Restore (Super Users): save Settings or Data to a file, or restore one. Both ask a Super User PIN first.",
       "Documents: troubleshooting chart, this guide, the User Manual, the Change Log and Build, Version & Serialization, each with Download PDF.",
-      "Build & Version (Super Users, at the bottom): the version in use and every release.",
+      "Build & Version (at the bottom): the version in use and every release.",
+      "Documents and Build & Version: only the first Super User sees them, and switches them on for others with Documents & Version in User Management.",
       "Danger zone: Erase all data clears this device. Be sure everything has uploaded first.",
     ]),
     topic("Login Records", [
