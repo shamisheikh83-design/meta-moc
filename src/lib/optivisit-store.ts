@@ -69,6 +69,16 @@ export type Visit = {
 export const SHOP_CATEGORIES = ["A+", "A", "B", "C"] as const;
 export type ShopCategory = (typeof SHOP_CATEGORIES)[number];
 
+/** One entry in a shop's history: when it was added, edited or moved to another salesman. */
+export type ShopChange = {
+  at: string;
+  by?: string;
+  type: "added" | "edited" | "assigned";
+  fields: string[];
+  /** Set when this change brought in an area no shop had used before. */
+  newArea?: string;
+};
+
 export type Retailer = {
   id: string;
   name: string;
@@ -85,6 +95,8 @@ export type Retailer = {
   addedByName?: string;
   /** Set on an imported shop whose name matched another shop: the id of the shop it duplicates. */
   duplicateOf?: string;
+  /** Kept for good; whether it is flagged depends on what each user has acknowledged. */
+  log?: ShopChange[];
 };
 
 export type Salesman = {
@@ -208,6 +220,7 @@ const K_RETAILERS = "ov_retailers";
 const K_SALESMEN = "ov_salesmen";
 const K_PRODUCTS = "ov_products";
 const K_PLANS = "ov_plans";
+const K_SHOP_ACKS = "ov_shop_acks";
 const K_CUSTOM_CATEGORIES = "ov_custom_categories";
 const K_SETTINGS = "ov_settings";
 const K_SESSION = "ov_session";
@@ -228,6 +241,9 @@ function write<T>(k: string, v: T) {
 }
 
 export const store = {
+  /** Which shop changes each user has acknowledged: id is "userId|shopId". */
+  getShopAcks: () => read<{ id: string; at: string }[]>(K_SHOP_ACKS, []),
+  setShopAcks: (v: { id: string; at: string }[]) => write(K_SHOP_ACKS, v),
   getVisits: () => read<Visit[]>(K_VISITS, []),
   setVisits: (v: Visit[]) => write(K_VISITS, v),
   getRetailers: () => read<Retailer[]>(K_RETAILERS, []),

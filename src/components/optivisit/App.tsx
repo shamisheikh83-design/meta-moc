@@ -41,6 +41,9 @@ import { addDaysToDateKey, addMonthsToMonthKey, appDateKey, appDayStartMs, appHo
 import { countVisitsByRetailer, filterVisitsForReport, isVisitInDateRange, lastVisitByRetailer, PLANNER_END_YEAR, PLANNER_START_YEAR, summarizeCoverage, visitCountBucket, visitRangeForPreset, VISIT_COUNT_BUCKETS, type VisitCountBucket, type VisitRangePreset } from "@/lib/visit-counts";
 import { buildCityReport, emptyCityTotals, isComplaintVisit, isRecoveryVisit, isVisitMade, normalizeCity, successSummary, statusLabel, visitKind, VISIT_KINDS, type VisitKind } from "@/lib/report-counts";
 import { visibilityFor } from "@/lib/visibility";
+import { acknowledge, acksFor, CHANGE_VIEWS, knownAreas, markAdded, markChanged, matchesView, type ChangeView } from "@/lib/shop-flags";
+import { ShopFlag } from "./ShopFlag";
+import { BuildVersion } from "./BuildVersion";
 
 
 const OPEN_RETAILERS_EVENT = "ov-open-retailers";
@@ -200,7 +203,11 @@ export function OptiVisitApp({ onLock, onLoggedOut }: { onLock: () => void; onLo
     [products, !!scopeIds, currentUser?.id]
   );
 
-  const refreshVisits = () => setVisits(store.getVisits());
+  // A saved visit can also give its shop an area, so the shops are read again too.
+  const refreshVisits = () => {
+    setVisits(store.getVisits());
+    setRetailers(store.getRetailers());
+  };
   const refreshRetailers = () => setRetailers(store.getRetailers());
   const refreshSalesmen = () => setSalesmen(store.getSalesmen());
   const refreshProducts = () => setProducts(store.getProducts());
@@ -1539,7 +1546,7 @@ function VisitDialog({
   const [sort, setSort] = useState<"az" | "area">("az");
   const [purpose, setPurpose] = useState<string>("");
   const [otherPurpose, setOtherPurpose] = useState("");
-  const [area, setArea] = useState(presetRetailer?.area ?? "");
+  const [area, setArea] = useState(() => presetRetailer?.area || (presetRetailer ? areasFromVisits(store.getVisits()).get(presetRetailer.id)?.[0] : "") || "");
   const [city, setCity] = useState(presetRetailer?.city ?? "");
   const [outcome, setOutcome] = useState<Outcome>("Successful");
   const [outcomeReason, setOutcomeReason] = useState("");
@@ -1568,17 +1575,24 @@ function VisitDialog({
     [syncVersion]
   );
 
+  // Shops without an area of their own are known by the area written on their visits.
+  const visitAreas = useMemo(() => areasFromVisits(store.getVisits()), [syncVersion]);
+  const areaOf = (r?: Retailer) => r?.area?.trim() || (r ? visitAreas.get(r.id)?.[0] : "") || "";
+
   const filteredRetailers = useMemo(() => {
     const q = query.trim().toLowerCase();
+    const salesmanById = new Map(salesmenList.map((s) => [s.id, s.name]));
     const list = retailers.filter((r) =>
-      !q ? true : [r.name, r.owner, r.city, r.area, r.address, r.phone].filter(Boolean).some((s) => String(s).toLowerCase().includes(q))
+      !q
+        ? true
+        : [r.name, r.owner, r.city, r.area, r.address, r.phone, salesmanById.get(r.salesmanId ?? ""), ...(visitAreas.get(r.id) ?? [])]
+            .filter(Boolean)
+            .some((s) => String(s).toLowerCase().includes(q))
     );
     return [...list].sort((a, b) =>
-      sort === "az"
-        ? a.name.localeCompare(b.name)
-        : (a.area || "").localeCompare(b.area || "") || a.name.localeCompare(b.name)
+      sort === "az" ? a.name.localeCompare(b.name) : areaOf(a).localeCompare(areaOf(b)) || a.name.localeCompare(b.name)
     );
-  }, [retailers, query, sort]);
+  }, [retailers, query, sort, salesmenList, visitAreas]);
 
   const selectedRetailer = presetRetailer ?? retailers.find((r) => r.id === retailerId);
   const salesman = selectedRetailer
@@ -1586,7 +1600,7 @@ function VisitDialog({
     : "";
 
   useEffect(() => {
-    setArea(selectedRetailer?.area ?? "");
+    setArea(areaOf(selectedRetailer));
     setCity(selectedRetailer?.city ?? "");
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [retailerId]);
@@ -1620,6 +1634,15 @@ function VisitDialog({
       addedByUserId: accessStore.getCurrentUserId() ?? undefined,
     };
     store.setVisits([v, ...store.getVisits()]);
+    // A shop with no area takes the one written here, so it can be found by area next time.
+    if (area.trim() && can(me, "retailer.edit")) {
+      const shops = store.getRetailers();
+      const shop = shops.find((r) => r.id === retailerId);
+      if (shop && !shop.area?.trim()) {
+        const filled = markChanged(shop, { ...shop, area: area.trim() }, me?.name, knownAreas(shops));
+        store.setRetailers(shops.map((r) => (r.id === shop.id ? filled : r)));
+      }
+    }
     toast.success("Visit logged");
     onSaved();
   };
@@ -1682,7 +1705,7 @@ function VisitDialog({
                         >
                           <span className="font-medium">{r.name}</span>
                           <span className="block text-[0.6875rem] text-muted-foreground truncate">
-                            {[r.area, normalizeCity(r.city || ""), r.category, r.owner].filter(Boolean).join(" · ")}
+                            {[areaOf(r), normalizeCity(r.city || ""), r.category, r.owner].filter(Boolean).join(" · ")}
                           </span>
                         </button>
                       ))
@@ -1792,6 +1815,20 @@ function toISODate(d: Date) {
   const m = String(d.getMonth() + 1).padStart(2, "0");
   const day = String(d.getDate()).padStart(2, "0");
   return `${y}-${m}-${day}`;
+}
+
+/** Shop id → areas written on its visits, newest visit first. */
+function areasFromVisits(visits: Visit[]) {
+  const areas = new Map<string, string[]>();
+  [...visits]
+    .sort((a, b) => b.date.localeCompare(a.date))
+    .forEach((v) => {
+      const area = v.area?.trim();
+      if (!area) return;
+      const list = areas.get(v.retailerId) ?? [];
+      if (!list.includes(area)) areas.set(v.retailerId, [...list, area]);
+    });
+  return areas;
 }
 
 /** City and area of a visit: what was recorded on the visit, otherwise the shop's own. */
@@ -3827,6 +3864,8 @@ function Retailers({
   const sortedSalesmen = [...salesmen].sort((a, b) => a.name.localeCompare(b.name));
   const salesmanName = (id?: string) => sortedSalesmen.find((s) => s.id === id)?.name;
 
+  const visitAreas = areasFromVisits(store.getVisits());
+
   const searched = retailers
     .filter((r) =>
       salesmanFilter === "all"
@@ -3835,14 +3874,28 @@ function Retailers({
           ? !r.salesmanId
           : r.salesmanId === salesmanFilter
     )
-    .filter((r) => [r.name, r.city, r.area, r.owner].some((s) => (s || "").toLowerCase().includes(q.toLowerCase())));
+    .filter((r) =>
+      [r.name, r.city, r.area, r.owner, r.address, ...(visitAreas.get(r.id) ?? [])].some((s) => (s || "").toLowerCase().includes(q.toLowerCase()))
+    );
+
+  // New and edited shops: flagged until this user acknowledges them.
+  const ackUser = currentUser?.id ?? "owner";
+  const acks = acksFor(ackUser);
+  const [view, setView] = useState<ChangeView>("all");
+  const viewed = view === "all" ? searched : searched.filter((r) => matchesView(r, view, acks));
+  const pendingShops = retailers.filter((r) => matchesView(r, "pending", acks));
+  const [, setAckVersion] = useState(0);
+  const acknowledgeShops = (shops: Retailer[]) => {
+    acknowledge(ackUser, shops);
+    setAckVersion((v) => v + 1);
+  };
 
   // "Added by" and "User" say who added a shop, so only people who may see that get them.
   const [shopFilters, setShopFilters] = useState(NO_SHOP_FILTERS);
   const appUsers = accessStore.getUsers();
-  const filtering = Object.values(shopFilters).some(Boolean);
-  const filtered = filterShops(searched, shopFilters, appUsers);
-  const filterOptions = shopFilterOptions(searched, shopFilters, appUsers);
+  const filtering = view !== "all" || Object.values(shopFilters).some(Boolean);
+  const filtered = filterShops(viewed, shopFilters, appUsers);
+  const filterOptions = shopFilterOptions(viewed, shopFilters, appUsers);
 
   const groups = useMemo(() => {
     const out: { key: string; label: string; items: Retailer[] }[] = [];
@@ -3901,8 +3954,9 @@ function Retailers({
   };
 
   const assign = (id: string, salesmanId: string) => {
+    const known = knownAreas(store.getRetailers());
     store.setRetailers(
-      store.getRetailers().map((r) => (r.id === id ? { ...r, salesmanId: salesmanId === "none" ? undefined : salesmanId } : r))
+      store.getRetailers().map((r) => (r.id === id ? markChanged(r, { ...r, salesmanId: salesmanId === "none" ? undefined : salesmanId }, currentUser?.name, known) : r))
     );
     toast.success("Salesman updated");
     refresh();
@@ -3913,9 +3967,10 @@ function Retailers({
     const ids = new Set(selectedIds);
     if (!ids.size) return;
     const label = targetId === "none" ? "Unassigned" : salesmanName(targetId) ?? "salesman";
+    const known = knownAreas(store.getRetailers());
     store.setRetailers(
       store.getRetailers().map((r) =>
-        ids.has(r.id) ? { ...r, salesmanId: targetId === "none" ? undefined : targetId } : r
+        ids.has(r.id) ? markChanged(r, { ...r, salesmanId: targetId === "none" ? undefined : targetId }, currentUser?.name, known) : r
       )
     );
     toast.success(`Shifted ${ids.size} retailer${ids.size === 1 ? "" : "s"} to ${label}`);
@@ -3990,7 +4045,8 @@ function Retailers({
     if (!importPreview) return;
     const { items, matchExisting, matchInFile } = importPreview;
     const dups = matchExisting + matchInFile;
-    store.setRetailers([...items, ...store.getRetailers()]);
+    const known = knownAreas(store.getRetailers());
+    store.setRetailers([...items.map((item) => markAdded(item, currentUser?.name, known)), ...store.getRetailers()]);
     toast.success(
       `Imported ${items.length} retailer${items.length === 1 ? "" : "s"}${dups ? ` · ${dups} flagged as duplicate${dups === 1 ? "" : "s"}` : ""}`,
       dups ? { action: { label: "Review", onClick: () => setDupOpen(true) } } : undefined
@@ -4022,7 +4078,7 @@ function Retailers({
         .filter((r) => r.id !== copy.id)
         .map((r) => {
           if (r.duplicateOf === copy.id) return { ...r, duplicateOf: copy.duplicateOf };
-          if (mode === "replace" && original && r.id === original.id) return mergeShop(original, copy);
+          if (mode === "replace" && original && r.id === original.id) return markChanged(original, mergeShop(original, copy), currentUser?.name, knownAreas(all));
           return r;
         });
     }
@@ -4144,6 +4200,35 @@ function Retailers({
           {sortedSalesmen.map((s) => <SelectItem key={s.id} value={s.id}>{s.name}</SelectItem>)}
         </SelectContent>
       </Select>
+
+      <div className="flex items-center gap-2">
+        <span className="shrink-0 text-[0.6875rem] font-medium text-muted-foreground">Show</span>
+        <Select value={view} onValueChange={(v) => { setView(v as ChangeView); setOpenGroups([]); }}>
+          <SelectTrigger aria-label="Show shops" className={`h-9 text-xs ${view !== "all" ? "border-primary bg-primary/10 font-semibold" : ""}`}><SelectValue /></SelectTrigger>
+          <SelectContent>
+            {CHANGE_VIEWS.map((o) => (
+              <SelectItem key={o.id} value={o.id}>{o.label}{o.id === "all" ? "" : ` (${retailers.filter((r) => matchesView(r, o.id, acks)).length})`}</SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      </div>
+      {pendingShops.length > 0 && (
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-xl border border-primary/40 bg-primary/10 px-3 py-2 text-xs">
+          <span className="font-semibold">{pendingShops.length} shop{pendingShops.length === 1 ? " has" : "s have"} changes you have not acknowledged.</span>
+          {view !== "pending" && <button type="button" className="underline" onClick={() => setView("pending")}>Show them</button>}
+          <button
+            type="button"
+            className="underline"
+            onClick={() => {
+              const shown = filtered.filter((r) => matchesView(r, "pending", acks));
+              if (!shown.length || !confirm(`Acknowledge the changes on ${shown.length} shop${shown.length === 1 ? "" : "s"} shown?`)) return;
+              acknowledgeShops(shown);
+            }}
+          >
+            Acknowledge all shown
+          </button>
+        </div>
+      )}
 
       <ShopFilterBar
         filters={shopFilters}
@@ -4301,6 +4386,7 @@ function Retailers({
                             )}
                             <span className="min-w-7 shrink-0 text-right text-[0.6875rem] tabular-nums text-muted-foreground">{i + 1}.</span>
                             <span className="truncate text-sm font-medium" title={r.name}>{r.name}</span>
+                            <ShopFlag shop={r} acks={acks} onAcknowledge={(shop) => acknowledgeShops([shop])} />
                             {isDupCopy(r) && (
                               <button
                                 type="button"
@@ -4393,19 +4479,18 @@ function RetailerDialog({
   const save = () => {
     if (!f.name.trim()) return toast.error("Name is required");
     if (initial) {
-      store.setRetailers(store.getRetailers().map((r) => (r.id === initial.id ? { ...r, ...f } : r)));
+      const known = knownAreas(store.getRetailers());
+      store.setRetailers(store.getRetailers().map((r) => (r.id === initial.id ? markChanged(r, { ...r, ...f }, currentUser?.name, known) : r)));
       toast.success("Retailer updated");
     } else {
-      store.setRetailers([
-        {
-          id: uid(),
-          ...f,
-          salesmanId: scoped ? undefined : f.salesmanId,
-          addedByUserId: currentUser?.id,
-          addedByName: currentUser?.name,
-        },
-        ...store.getRetailers(),
-      ]);
+      const shop: Retailer = {
+        id: uid(),
+        ...f,
+        salesmanId: scoped ? undefined : f.salesmanId,
+        addedByUserId: currentUser?.id,
+        addedByName: currentUser?.name,
+      };
+      store.setRetailers([markAdded(shop, currentUser?.name, knownAreas(store.getRetailers())), ...store.getRetailers()]);
       toast.success("Retailer added");
     }
     onSaved();
@@ -5569,7 +5654,7 @@ function DisplayPanel() {
 
 /** A Settings card whose heading collapses and expands its content. */
 function SettingsSection({ title, icon, danger = false, children }: { title: string; icon: React.ReactNode; danger?: boolean; children: React.ReactNode }) {
-  const [open, setOpen] = useState(true);
+  const [open, setOpen] = useState(false);
   return (
     <section className={`bg-card border rounded-2xl p-4 ${danger ? "border-destructive/20" : ""}`}>
       <button
@@ -5742,6 +5827,8 @@ function SettingsPanel({
       {(!hasUsers || currentUser?.role === "Super Admin") && <BackupRestore />}
 
       <Documents allowed={allow} />
+
+      <BuildVersion allowed={allow} />
 
       <p className="text-[0.625rem] text-center text-muted-foreground pt-2">OptiVisit · data stored locally on this device · all dates and times in PKT (GMT+5)</p>
     </div>

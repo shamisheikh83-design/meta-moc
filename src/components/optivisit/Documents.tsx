@@ -3,11 +3,13 @@
 // The words themselves are in src/lib/docs.
 
 import { useState, type CSSProperties, type ReactNode } from "react";
-import { BookOpen, BookText, ChevronDown, Download, FileText, History, Wrench, type LucideIcon } from "lucide-react";
+import { BookOpen, BookText, ChevronDown, Download, FileText, History, Package, Wrench, type LucideIcon } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { appDateKey, formatAppDateTime } from "@/lib/app-time";
+import { versionHistory } from "@/lib/build-info";
+import { buildDoc } from "@/lib/docs/build";
 import { CHANGE_TYPES, RELEASES, changelogDoc, countByType, filterReleases, longDate, type ChangeType } from "@/lib/docs/changelog";
 import { guide } from "@/lib/docs/guide";
 import { manual } from "@/lib/docs/manual";
@@ -20,6 +22,7 @@ const PARTS: { id: DocId; title: string; icon: LucideIcon; file: string; doc: ()
   { id: "guide", title: "User Guide", icon: BookOpen, file: "User-Guide", doc: () => guide },
   { id: "manual", title: "User Manual", icon: BookText, file: "User-Manual", doc: manual },
   { id: "changelog", title: "Change Log", icon: History, file: "Change-Log", doc: () => changelogDoc() },
+  { id: "build", title: "Build, Version & Serialization", icon: Package, file: "Build-and-Version", doc: buildDoc },
 ];
 
 /** Make the PDF here on the device and hand it to the browser to save. */
@@ -187,6 +190,7 @@ function ChangeLog() {
   const found = filterReleases(RELEASES, type, query);
   const filtering = type !== "All" || !!query.trim();
   const latest = RELEASES[0];
+  const versions = new Map(versionHistory().map((r) => [r.date, r.version]));
 
   return (
     <div className="space-y-3">
@@ -225,6 +229,7 @@ function ChangeLog() {
           <li key={release.date} className="rounded-xl border p-3">
             <div className="flex flex-wrap items-center gap-x-2">
               <h4 className="text-xs font-bold">{longDate(release.date)}</h4>
+              <span className="text-[0.6875rem] text-muted-foreground">Version {versions.get(release.date)}</span>
               {!filtering && release.date === latest.date && (
                 <span className="rounded-full bg-primary px-2 py-0.5 text-[0.625rem] font-semibold text-primary-foreground">Latest</span>
               )}

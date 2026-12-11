@@ -183,9 +183,9 @@ export function manual(): DocData {
             widths: [1, 3],
             rows: [
               ["Visit date", "Today is filled in. Change it if the visit was on another day."],
-              ["Retailer", "Type to search by shop, owner, city, area, address or phone. Sort A to Z or area wise."],
+              ["Retailer", "Type to search by shop, owner, city, area, address, phone or salesman. A shop with no area of its own is also found by the area written on its past visits. Sort A to Z or area wise."],
               ["Salesman", "Filled in from the shop's assigned salesman."],
-              ["City and Area", "Filled in from the shop. Change them if the visit was elsewhere."],
+              ["City and Area", "Filled in from the shop. Change them if the visit was elsewhere. If the shop has no area, the one you save here is added to the shop (when you may edit retailers)."],
               ["Purpose", `${VISIT_PURPOSES.map(statusLabel).join(", ")}. With Other Reasons, write the purpose. Choosing New connect asks you to confirm, with an Add Retailer button that opens Team, Retailers.`],
               ["Outcome", `${OUTCOMES.map(statusLabel).join(", ")}. With Other Reasons, write the reason.`],
               ["Notes", "Anything worth remembering."],
@@ -246,11 +246,22 @@ export function manual(): DocData {
               ["Add one shop", `Tap Add. Shop name is required; also owner, city, area, category (${SHOP_CATEGORIES.join(", ")}), salesman, address and notes.`],
               ["Edit or delete", "Use the pencil or the bin in the shop's row. A shop with visits warns you: they stay as \"Unknown shop\"."],
               ["Change salesman", "Pick the salesman in the shop's row."],
-              ["Search and filter", "Search by name, city, area or owner, or filter by salesman."],
+              ["Search and filter", "Search by name, city, area, owner or address, or filter by salesman."],
+              ["Show", "All shops, Needs my acknowledgement, Newly added, Edited, Newly assigned, New area, Unassigned or Missing area."],
               ["Added by, User, Date added, City", "Lists that work together. Clear filters shows all. Added by and User are shown to Admins and Super Users."],
               ["Select several", "Tap Select, tick shops or whole groups, then Shift / Assign to move them to a salesman, or Delete (Super User PIN twice)."],
             ],
           },
+        },
+        { p: "New and changed shops" },
+        {
+          list: [
+            "A flag beside the shop's name shows what you have not seen yet: New (added), Newly assigned (moved to another salesman) or Updated (details edited). New area marks an area no shop had used before.",
+            "Tap the flag to see who changed what and when, then tap Acknowledge. The flag then goes for you only; other users acknowledge for themselves.",
+            "Acknowledge all shown clears every flag in the list as filtered.",
+            "The history is kept: Newly added, Edited and Newly assigned under Show still list the shop, with a small clock icon.",
+            "Shops added or changed before this feature carry no flag.",
+          ],
         },
         { p: "Importing shops from Excel or CSV" },
         {
@@ -342,7 +353,7 @@ export function manual(): DocData {
             "Menu size: Small shows icons only, Medium icons and names, Large bigger icons and names.",
           ],
         },
-        { p: "Recent Visits Window: how many days (counted back from the end of the chosen period) and how many visits the Home list holds. Security: change your PIN, or Lock app. Recent Visits Window, Security and Danger zone each fold open and shut when you tap their heading." },
+        { p: "Recent Visits Window: how many days (counted back from the end of the chosen period) and how many visits the Home list holds. Security: change your PIN, or Lock app. Recent Visits Window, Security and Danger zone start closed; tap a heading to open it." },
         { p: "Backup & Restore (Super Users)" },
         {
           list: [
@@ -353,7 +364,8 @@ export function manual(): DocData {
           ],
         },
         { note: "Keep backup files private: they hold account records, shop names and phone numbers." },
-        { p: "Documents: Troubleshooting chart, User Guide, User Manual and Change Log. Each has Download PDF, and Download all makes one PDF. Only Super Users see them unless a Super User allows a document for a user." },
+        { p: "Documents: Troubleshooting chart, User Guide, User Manual, Change Log and Build, Version & Serialization. Each has Download PDF, and Download all makes one PDF. Only Super Users see them unless a Super User allows a document for a user." },
+        { p: "Build & Version (bottom of Settings): the version, build, serial number, build time, source commit and this device's ID, and the history of every release. Only Super Users see it unless it is switched on for a user in User Management." },
         { p: "Danger zone: Erase all data clears everything stored on this device, after your PIN. Make sure changes have uploaded and take a backup first." },
       ),
       chapter(

@@ -42,6 +42,9 @@ export const troubleshooting: DocData = {
       ["The salesman sees no data", "Agent, Member and Guest see only the salesmen linked to them.", "A Super User links the salesman in User Management."],
     ]),
     area("Visits and Planner", [
+      ["A shop cannot be found by its area", "Team › Retailers › Show › Missing area.", "Edit the shop and enter its Area. Areas written on visits are also searched."],
+      ["A New or Updated flag will not go away", "Flags clear for each user separately.", "Tap the flag, then Acknowledge, or use Acknowledge all shown."],
+      ["Build & Version is not in Settings", "Only Super Users see it unless it is allowed.", "A Super User switches it on in User Management, under \"Build & Version\"."],
       ["The shop is not in the New Visit list", "A shop must be added first, and be one you may see.", "Add it in Team › Retailers."],
       ["\"Is this really a New Connect?\" appears", "Purpose was set to New connect.", "Tap Cancel to keep it, or Add Retailer to add the shop first. Add Retailer closes the visit form."],
       ["\"Please give the reason for Other Reasons\"", "Outcome is set to Other Reasons.", "Type the reason in the box below it."],

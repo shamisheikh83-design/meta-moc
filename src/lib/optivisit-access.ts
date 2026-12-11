@@ -112,6 +112,15 @@ export const PERMISSION_CATALOG: PermissionGroup[] = [
       { id: "docs.guide", label: "User Guide", where: "Settings › Documents" },
       { id: "docs.manual", label: "User Manual", where: "Settings › Documents" },
       { id: "docs.changelog", label: "Change Log", where: "Settings › Documents" },
+      { id: "docs.build", label: "Build, Version & Serialization", where: "Settings › Documents" },
+    ],
+  },
+  {
+    id: "build",
+    label: "Build & Version (in Settings)",
+    items: [
+      { id: "build.current", label: "Current version, build and serial details", where: "Settings › Build & Version" },
+      { id: "build.history", label: "Version history", where: "Settings › Build & Version" },
     ],
   },
 ];
@@ -135,7 +144,8 @@ export const ROLE_DEFAULTS: Record<Role, string[]> = {
     (p) =>
       !["setting.erase", "setting.recentVisits", "retailer.bulkDelete"].includes(p) &&
       !p.startsWith("records.") && // Login Records tab: Super Users only until switched on
-      !p.startsWith("docs.") // Documents: the same
+      !p.startsWith("docs.") && // Documents: the same
+      !p.startsWith("build.") // Build & Version: the same
   ),
   Agent: [
     "tab.dashboard", "tab.visits", "tab.planner", "tab.retailers", "tab.products",

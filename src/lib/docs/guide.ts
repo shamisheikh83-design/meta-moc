@@ -19,6 +19,7 @@ export const guide: DocData = {
     topic("Record a visit", [
       "Tap \"New Visit\" on Home, \"New visit\" on Visits, or the record button beside a shop.",
       "Choose the date and shop. The salesman is the shop's assigned salesman. Check City and Area, then choose Purpose and Outcome.",
+      "Search the shop by name, area, salesman, owner or phone. An area you save for a shop that has none is added to that shop.",
       "Choosing New connect asks you to confirm: Cancel keeps it, Add Retailer opens Team › Retailers (the visit form closes). Other Reasons needs the purpose or reason written.",
       "Add notes if useful and tap Save visit. A shop must already be in Team › Retailers.",
     ]),
@@ -48,6 +49,7 @@ export const guide: DocData = {
       "Search or filter by salesman. Shops are numbered from 1 under each salesman.",
       "The Added by, User, Date added and City lists show only matching shops. They work together; tap Clear filters to see all.",
       "Change a shop's salesman in its row. Use the pencil to edit and the bin to delete.",
+      "Flags New, Newly assigned and Updated mark changes you have not seen. Tap a flag, then Acknowledge. The Show list keeps every added and edited shop.",
       "Salesmen shows each one's shops, visits this month, success rate and satisfaction level.",
     ]),
     topic("Products", [
@@ -58,9 +60,10 @@ export const guide: DocData = {
       "User Management: users, access levels and who may see what. It shows \"Signed out\" until you enter your PIN.",
       "Appearance: your colours and icons, and View & Text Size for your layout, letter size and Menu size.",
       "Statuses Visibility (Super Users, in User Management): tick which Visit Status parts, Outcomes and Dashboard Cards Home shows, then Apply For Me, Apply to Selection or Apply for all users.",
-      "Recent Visits Window and Security: the Recent visits list, your PIN and Lock app. Tap a section heading (also Danger zone) to fold it open or shut.",
+      "Recent Visits Window and Security: the Recent visits list, your PIN and Lock app. Both and Danger zone start closed; tap a heading to open.",
       "Backup & Restore (Super Users): save Settings or Data to a file, or restore one. Both ask a Super User PIN first.",
-      "Documents: troubleshooting chart, this guide, the User Manual and the Change Log, each with Download PDF.",
+      "Documents: troubleshooting chart, this guide, the User Manual, the Change Log and Build, Version & Serialization, each with Download PDF.",
+      "Build & Version (Super Users, at the bottom): the version in use and every release.",
       "Danger zone: Erase all data clears this device. Be sure everything has uploaded first.",
     ]),
     topic("Login Records", [

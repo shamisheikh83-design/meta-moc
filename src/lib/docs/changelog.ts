@@ -16,6 +16,19 @@ const Fixed = (area: string, text: string): Change => ({ type: "Fixed", area, te
 
 export const RELEASES: Release[] = [
   {
+    date: "2026-12-11",
+    title: "Shop change flags, area search and Build & Version",
+    changes: [
+      Fixed("Visits", "New Visit finds shops without a saved area by the area written on their visits, and by salesman."),
+      Improved("Visits", "An area typed for a shop that has none is now saved on the shop."),
+      New("Team", "New, Newly assigned, Updated and New area flags, each cleared when you acknowledge it."),
+      New("Team", "Show filter: needs acknowledgement, newly added, edited, newly assigned, new area, unassigned, missing area."),
+      Improved("Settings", "Recent Visits Window, Security and Danger zone start closed."),
+      New("Settings", "Build & Version section with version, build, serial number and release history."),
+      New("Documents", "Build, Version & Serialization document."),
+    ],
+  },
+  {
     date: "2026-12-08",
     title: "One date range on Home, Other Reasons and Statuses Visibility",
     changes: [

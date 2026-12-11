@@ -3,7 +3,7 @@
 // directly. Call openData() once before anything reads. Everything else stays in localStorage.
 
 /** The data sets that grow with use. */
-export const DB_KEYS = ["ov_visits", "ov_retailers", "ov_salesmen", "ov_products", "ov_plans"] as const;
+export const DB_KEYS = ["ov_visits", "ov_retailers", "ov_salesmen", "ov_products", "ov_plans", "ov_shop_acks"] as const;
 
 /** The app's storage allowance, and the old one that still applies if IndexedDB is unusable. */
 export const DATA_LIMIT = 50 * 1024 * 1024;

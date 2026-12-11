@@ -2,7 +2,7 @@
 // files are always made from the same words.
 // Keep the wording in step with the app: button and tab names are written as they appear.
 
-export type DocId = "troubleshooting" | "guide" | "manual" | "changelog";
+export type DocId = "troubleshooting" | "guide" | "manual" | "changelog" | "build";
 
 export type Block =
   | { p: string }

@@ -15,6 +15,7 @@ export const SYNC_KEYS = [
   "ov_products",
   "ov_custom_categories",
   "ov_plans",
+  "ov_shop_acks",
   "ov_settings",
   "ov_users",
   "ov_access_profiles",
