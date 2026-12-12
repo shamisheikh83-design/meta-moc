@@ -165,7 +165,7 @@ export function manual(): DocData {
         {
           list: [
             "The coloured box shows the period and salesmen counted. Change, Include up to today and Show all salesmen adjust them.",
-            `Visit Status splits entries by the Purpose chosen in New Visit (${VISIT_PURPOSES.map(statusLabel).join(", ")}; Other Reasons also holds time-off entries), plus Not Visited, No Update and, where a visit has none, No Purpose. A Super User can hide parts of Visit Status and Outcome, for everyone or chosen users, with Statuses Visibility in User Management. Each entry is counted once. A tile appears only when its part has at least one visit; the bars beside it list every part, including those at 0. Each bar shows its count out of all visits counted (a full bar means every visit), and the figures update at once when the period or salesmen change.`,
+            `Visit Status splits entries by the Purpose chosen in New Visit (${VISIT_PURPOSES.map(statusLabel).join(", ")}; Other Reasons also holds time-off entries). A Super User can hide parts of Visit Status and Outcome, for everyone or chosen users, with Statuses Visibility in User Management. Each entry is counted once. A tile appears only when its part has at least one visit; the bars beside it list every part, including those at 0. Each bar shows its count out of all visits counted (a full bar means every visit), and the figures update at once when the period or salesmen change.`,
             "Outcome splits the visits by what came of them, each as a percentage of all visits counted, and its bar is drawn on the same basis. Successful and Satisfactory are separate outcomes.",
             "Tap any Visit Status tile, Outcome tile or city to see the visits behind its count: shop, city and area, date, salesman, visit type and outcome. The list follows the period and salesmen counted.",
             "City wise Analysis lists only the cities marked on the visits of the chosen period and salesmen, so each user sees their own cities. For each it shows shops visited once, visited more than once, and not visited.",
@@ -183,7 +183,7 @@ export function manual(): DocData {
             head: ["Box", "What to enter"],
             widths: [1, 3],
             rows: [
-              ["Visit date", "Today is filled in. Change it if the visit was on another day."],
+              ["Visit date", "Today is filled in. Change it if the visit was on another day. The field cannot stay empty: if cleared, it shows today again, and the visit takes the day it is saved."],
               ["Retailer", "Type to search by shop, owner, city, area, address, phone or salesman. A shop with no area of its own is also found by the area written on its past visits. Sort A to Z or area wise."],
               ["Salesman", "Filled in from the shop's assigned salesman."],
               ["City and Area", "Filled in from the shop. Change them if the visit was elsewhere. If the shop has no area, the one you save here is added to the shop (when you may edit retailers)."],
@@ -193,7 +193,7 @@ export function manual(): DocData {
             ],
           },
         },
-        { p: "Tap Save visit. It is saved on the device at once and uploaded when there is internet. Visit Status counts the visit under its Purpose; a typed purpose containing \"recovery\" or \"complaint\" counts as Recovery or Complaint." },
+        { p: "Retailer, Purpose and Outcome are compulsory (marked *). If one is missing, a message names what to fill and the visit is not saved. Tap Save visit. It is saved on the device at once and uploaded when there is internet. Visit Status counts the visit under its Purpose; a typed purpose containing \"recovery\" or \"complaint\" counts as Recovery or Complaint." },
         { p: "New connect" },
         {
           list: [
@@ -317,7 +317,9 @@ export function manual(): DocData {
         { p: "A separate tab for building and printing visit reports. It is for Super Users and Admins only, and it is switched on by the owner account (the first Super User). Until then it is hidden for everyone else." },
         {
           list: [
-            "Choose the Period (Today, This week, This month, Last 30 days, All time or Custom dates), then Salesmen, Cities, Areas, Visit Status and Outcome. Nothing ticked means all.",
+            "Choose the Period (Today, This week, This month, Last 30 days, All time or Custom dates), then Salesmen, Cities, Areas, Visit Status and Outcome. Each starts at All. Cities, Areas, Visit Status and Outcome list only what the chosen salesmen recorded in the chosen dates (Areas also follow the chosen cities); a choice already ticked stays listed.",
+            "Inside each list: All ticks everything; Uncheck All unticks everything, so you can tick only what you want (at least one is needed before a PDF can be made). Cities, Areas, Visit Status and Outcome also have Do not Add this, which leaves that field out of the figures, tables and PDF. Leaving out Outcome also drops success rate and satisfaction level; leaving out Visit Status also drops Complaints and Recovery.",
+            "Shop tables chooses which lists to show: Visited and Not visited, Visited only, or Not visited only. The popup starts with the same choice.",
             "The figures, charts, written summary and salesman table on the screen follow your choices at once.",
             "Tap Create PDF report. A popup asks what the report should include before anything is made.",
           ],
@@ -330,7 +332,7 @@ export function manual(): DocData {
             rows: [
               ["Report title", "Any title up to 80 characters; the default is Visit Report."],
               ["Report parts", "Summary report (Visit Status and Outcome), Salesman performance, City and area wise, Detailed visit log. Tick one or several."],
-              ["Elements", "Cover header, Filters used, Key figures, Charts, Areas under each city, Notes column, Shops not visited, Written summary at the end."],
+              ["Elements", "Cover header, Filters used, Key figures, Charts, Areas under each city, Notes column, Visited shops table, Not visited shops table, Written summary at the end."],
               ["Colour scheme", "Teal and slate (default), App default blue, Charcoal and green, Burgundy and grey."],
               ["Page layout", "Portrait (default), Landscape or Automatic (wide tables sideways, the rest upright). All pages are A4."],
             ],
@@ -343,7 +345,9 @@ export function manual(): DocData {
             "Download PDF saves the report to your downloads. Open preview shows it in a new tab where the browser allows it.",
             "Every report has margins, a page number on each page, a running heading after the first page, and table headings repeated on each new page. Long tables continue on the next page.",
             "Counting follows Home: Success rate and Satisfaction level are measured against all visits counted, and each bar is its count out of all visits counted.",
-            "Shops not visited are the shops assigned to the chosen salesmen (and cities and areas) that had no visit made in the period; the list also shows when each shop was last visited.",
+            "Every shop in the selection is either Visited or Not visited. The selection is the shops assigned to the chosen salesmen (in the chosen cities and areas), plus any shop a chosen salesman visited. Visited means at least one visit made in the period, by anyone; time off does not count. Visit Status and Outcome filters do not change these two lists.",
+            "The Visited shops table shows the number of visits, the last visit date and the last outcome. The Not visited shops table shows when each shop was last visited, or Never.",
+            "The Salesmen table shows Total shops, Visited and Not visited for each salesman, including a salesman with no visit at all; shops with no salesman are listed as Unassigned. Home counts any entry, so its Needs attention figure can differ.",
             "The written summary is worked out from the figures: totals, busiest salesman, city and day, success and satisfaction, coverage, and points needing attention.",
             "The PDF uses basic fonts, so letters outside English (for example Urdu notes) appear as a question mark.",
             "A Super User or Admin can only use the tab when the owner account has switched on Reports & Analytics for them; Create PDF report has its own switch.",

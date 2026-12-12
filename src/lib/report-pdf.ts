@@ -93,6 +93,7 @@ export type ReportOptions = {
     charts: boolean;
     areas: boolean;
     notes: boolean;
+    visited: boolean;
     unvisited: boolean;
     writtenSummary: boolean;
   };
@@ -298,9 +299,12 @@ class Layout {
     const lh = size * 1.25;
     const sum = cols.reduce((s, c) => s + c.w, 0);
     const widths = cols.map((c) => (c.w / sum) * this.cw);
-    // A heading word is never broken: narrow columns are widened to fit their longest heading word,
+    // A heading word or a row number is never broken: narrow columns are widened to fit their longest heading word,
     // and the width comes from the columns that have some to spare.
-    const mins = cols.map((c) => Math.max(...c.title.split(" ").map((w) => textWidth(clean(w), "bold", size))) + pad * 2 + 1);
+    const mins = cols.map((c, i) => {
+      const whole = [...c.title.split(" "), ...(c.title === "#" ? rows.map((r) => r.cells[i]) : [])];
+      return Math.max(...whole.map((w) => textWidth(clean(w), "bold", size))) + pad * 2 + 1;
+    });
     for (let pass = 0; pass < 4; pass++) {
       const deficit = widths.reduce((s, w, i) => s + Math.max(0, mins[i] - w), 0);
       if (deficit < 0.1) break;
@@ -361,15 +365,17 @@ class Layout {
   }
 
   /** The written summary in a tinted box, kept together on one page when it fits. */
-  summaryBox(lines: string[]) {
+  summaryBox(title: string, lines: string[]) {
     const t = this.theme;
     const size = 9.5;
     const lh = size * 1.45;
     const wrapped = lines.map((line) => wrap(line, "regular", size, this.cw - 36));
     const height = wrapped.reduce((s, l) => s + l.length * lh + 6, 0) + 14;
     const room = this.page.h - this.mb - this.mt;
-    if (height <= room) this.ensure(height);
-    const boxed = height <= room;
+    // The heading goes with the box: 38 is the room the heading takes.
+    this.ensure(Math.min(height + 38, room));
+    this.h1(title);
+    const boxed = this.y + height <= this.limit;
     if (boxed) {
       this.rect(this.mx, this.y, this.cw, height, t.tint);
       this.rect(this.mx, this.y, 3.5, height, t.primary);
@@ -410,6 +416,9 @@ export function buildReportPdf(data: ReportData, options: ReportOptions): Uint8A
   const doc = new Layout(theme);
   const { elements: el, sections: sec, orientation } = options;
   const t = data.totals;
+  const show = data.show;
+  /** Keeps the cells whose column is shown. */
+  const keep = <T,>(flags: boolean[], cells: T[]) => cells.filter((_, i) => flags[i]);
   const baseLandscape = orientation === "landscape";
   const wide = (needsWide: boolean) => baseLandscape || (orientation === "auto" && needsWide);
 
@@ -431,30 +440,40 @@ export function buildReportPdf(data: ReportData, options: ReportOptions): Uint8A
     doc.h2("Key figures");
     doc.kpis([
       { label: "Visits counted", value: num(t.visits), sub: `${t.made} visits made` },
-      { label: "Shops visited", value: num(t.shops), sub: `${t.coveragePct}% of ${t.shopsInScope} in selection` },
+      { label: "Shops visited", value: num(t.shops), sub: `${t.coveragePct}% of ${t.shopsInScope}; ${t.shopsNotVisited} not visited` },
       { label: "Salesmen", value: num(t.salesmen), sub: `${t.days} working days` },
-      { label: "Cities / Areas", value: `${t.cities} / ${t.areas}` },
-      { label: "Success rate", value: `${t.successRate}%`, sub: `${t.successful} Successful` },
-      { label: "Satisfaction level", value: `${t.satisfactionLevel}%`, sub: `${t.satisfactory} Satisfactory` },
-      { label: "Complaints", value: num(t.complaints) },
-      { label: "Recovery visits", value: num(t.recovery) },
+      ...(show.city || show.area
+        ? [{ label: [show.city && "Cities", show.area && "Areas"].filter(Boolean).join(" / "), value: keep([show.city, show.area], [t.cities, t.areas]).join(" / ") }]
+        : []),
+      ...(show.outcome
+        ? [
+            { label: "Success rate", value: `${t.successRate}%`, sub: `${t.successful} Successful` },
+            { label: "Satisfaction level", value: `${t.satisfactionLevel}%`, sub: `${t.satisfactory} Satisfactory` },
+          ]
+        : []),
+      ...(show.status
+        ? [
+            { label: "Complaints", value: num(t.complaints) },
+            { label: "Recovery visits", value: num(t.recovery) },
+          ]
+        : []),
     ]);
   }
 
-  if (sec.summary) {
+  if (sec.summary && (show.status || show.outcome)) {
     doc.h1("Summary report");
-    doc.h2("Visit Status");
-    if (data.status.length === 0) doc.note("No visits match the chosen filters.");
-    else {
+    if (show.status) doc.h2("Visit Status");
+    if (show.status && data.status.length === 0) doc.note("No visits match the chosen filters.");
+    else if (show.status) {
       doc.table(
         [{ title: "Visit Status", w: 5 }, { title: "Visits", w: 1.4, align: "r" }, { title: "Share of visits", w: 1.8, align: "r" }],
         [...data.status.map((s) => ({ cells: [s.label, num(s.count), `${s.pct}%`] })), { cells: ["Total", num(t.visits), "100%"], total: true }]
       );
       if (el.charts) doc.bars(data.status.map((s) => ({ label: s.label, count: s.count })), t.visits);
     }
-    doc.h2("Outcome");
-    if (data.outcome.length === 0) doc.note("No visits match the chosen filters.");
-    else {
+    if (show.outcome) doc.h2("Outcome");
+    if (show.outcome && data.outcome.length === 0) doc.note("No visits match the chosen filters.");
+    else if (show.outcome) {
       doc.table(
         [{ title: "Outcome", w: 5 }, { title: "Visits", w: 1.4, align: "r" }, { title: "Share of visits", w: 1.8, align: "r" }],
         [...data.outcome.map((s) => ({ cells: [s.label, num(s.count), `${s.pct}%`] })), { cells: ["Total", num(t.visits), "100%"], total: true }]
@@ -469,11 +488,12 @@ export function buildReportPdf(data: ReportData, options: ReportOptions): Uint8A
     if (data.salesmen.length === 0) doc.note("No visits match the chosen filters.");
     else {
       const sum = (pick: (s: (typeof data.salesmen)[number]) => number) => data.salesmen.reduce((a, s) => a + pick(s), 0);
+      // Columns that come from a field left out of the report are dropped.
+      const flags = [true, true, true, true, show.outcome, show.outcome, show.outcome, show.status, show.status, true, true, true];
       doc.table(
-        [
+        keep<Col>(flags, [
           { title: "Salesman", w: 3 },
           { title: "Visits", w: 1, align: "r" },
-          { title: "Shops", w: 1, align: "r" },
           { title: "Days", w: 0.9, align: "r" },
           { title: "Per day", w: 1, align: "r" },
           { title: "Successful", w: 1.3, align: "r" },
@@ -481,19 +501,22 @@ export function buildReportPdf(data: ReportData, options: ReportOptions): Uint8A
           { title: "Satisfactory", w: 1.4, align: "r" },
           { title: "Complaints", w: 1.3, align: "r" },
           { title: "Recovery", w: 1.2, align: "r" },
+          { title: "Total shops", w: 1.1, align: "r" },
+          { title: "Visited shops", w: 1.3, align: "r" },
           { title: "Not visited", w: 1.3, align: "r" },
-        ],
+        ]),
         [
           ...data.salesmen.map((s) => ({
-            cells: [s.name, num(s.visits), num(s.shops), num(s.days), String(s.perDay), num(s.successful), `${s.successRate}%`, num(s.satisfactory), num(s.complaints), num(s.recovery), num(s.notVisited)],
+            cells: keep(flags, [s.name, num(s.visits), num(s.days), String(s.perDay), num(s.successful), `${s.successRate}%`, num(s.satisfactory), num(s.complaints), num(s.recovery), num(s.shopsTotal), num(s.shopsVisited), num(s.shopsNotVisited)]),
           })),
           {
-            cells: ["All salesmen", num(t.visits), num(t.shops), num(t.days), t.days ? String(Math.round((t.visits / t.days) * 10) / 10) : "0", num(t.successful), `${t.successRate}%`, num(t.satisfactory), num(sum((s) => s.complaints)), num(sum((s) => s.recovery)), num(sum((s) => s.notVisited))],
+            cells: keep(flags, ["All salesmen", num(t.visits), num(t.days), t.days ? String(Math.round((t.visits / t.days) * 10) / 10) : "0", num(t.successful), `${t.successRate}%`, num(t.satisfactory), num(sum((s) => s.complaints)), num(sum((s) => s.recovery)), num(t.shopsInScope), num(t.shops), num(t.shopsNotVisited)]),
             total: true,
           },
         ],
         7.8
       );
+      doc.note("Total shops, Visited shops and Not visited count the shops of each salesman for the period.");
       if (el.charts && data.salesmen.length > 1) {
         doc.h2("Visits by salesman");
         doc.bars(data.salesmen.slice(0, 15).map((s) => ({ label: s.name, count: s.visits })), t.visits);
@@ -502,22 +525,37 @@ export function buildReportPdf(data: ReportData, options: ReportOptions): Uint8A
     }
   }
 
-  if (sec.cities) {
+  if (sec.cities && (show.city || show.area)) {
     doc.section(wide(true));
-    doc.h1("City and area wise");
-    if (data.cities.length === 0) doc.note("No visits match the chosen filters.");
+    doc.h1(show.city && show.area ? "City and area wise" : show.city ? "City wise" : "Area wise");
+    if (data.cities.length === 0) doc.note("No visits or shops match the chosen filters.");
     else {
       const rows: Row[] = [];
       const cover = (a: Pick<AreaRow, "shops" | "shopsTotal">) => (a.shopsTotal ? percent(a.shops, a.shopsTotal) : "-");
-      data.cities.forEach((c) => {
-        rows.push({ cells: [c.city, num(c.visits), num(c.shops), num(c.shopsTotal), num(c.notVisited), cover(c)], bold: true, fill: theme.tint });
-        if (el.areas) c.areas.forEach((a) => rows.push({ cells: [a.area, num(a.visits), num(a.shops), num(a.shopsTotal), num(a.notVisited), cover(a)], indent: 12 }));
-      });
+      const line = (name: string, a: AreaRow) => [name, num(a.visits), num(a.shops), num(a.shopsTotal), num(a.notVisited), cover(a)];
+      if (show.city)
+        data.cities.forEach((c) => {
+          rows.push({ cells: line(c.city, c), bold: true, fill: theme.tint });
+          if (el.areas && show.area) c.areas.forEach((a) => rows.push({ cells: line(a.area, a), indent: 12 }));
+        });
+      else {
+        // Cities are left out: areas of the same name are added together.
+        const merged = new Map<string, AreaRow>();
+        data.cities.forEach((c) =>
+          c.areas.forEach((a) => {
+            const m = merged.get(a.area) ?? { area: a.area, visits: 0, shops: 0, shopsTotal: 0, notVisited: 0 };
+            merged.set(a.area, { area: a.area, visits: m.visits + a.visits, shops: m.shops + a.shops, shopsTotal: m.shopsTotal + a.shopsTotal, notVisited: m.notVisited + a.notVisited });
+          })
+        );
+        Array.from(merged.values())
+          .sort((x, y) => y.visits - x.visits || x.area.localeCompare(y.area))
+          .forEach((a) => rows.push({ cells: line(a.area, a) }));
+      }
       const shopsTotal = data.cities.reduce((s, c) => s + c.shopsTotal, 0);
-      rows.push({ cells: ["All cities", num(t.visits), num(t.shops), num(shopsTotal), num(t.shopsNotVisited), shopsTotal ? percent(t.shops, shopsTotal) : "-"], total: true });
+      rows.push({ cells: [show.city ? "All cities" : "All areas", num(t.visits), num(t.shops), num(shopsTotal), num(t.shopsNotVisited), shopsTotal ? percent(t.shops, shopsTotal) : "-"], total: true });
       doc.table(
         [
-          { title: "City / Area", w: 4 },
+          { title: show.city && show.area ? "City / Area" : show.city ? "City" : "Area", w: 4 },
           { title: "Visits", w: 1.2, align: "r" },
           { title: "Shops visited", w: 1.6, align: "r" },
           { title: "Shops in selection", w: 1.9, align: "r" },
@@ -526,7 +564,7 @@ export function buildReportPdf(data: ReportData, options: ReportOptions): Uint8A
         ],
         rows
       );
-      doc.note("Shops in selection are the shops assigned to the chosen salesmen in these cities and areas. Coverage is shops visited out of shops in selection.");
+      doc.note("Shops in selection are the shops of the chosen salesmen. Each is either visited or not visited. Coverage is shops visited out of shops in selection.");
     }
   }
 
@@ -535,20 +573,22 @@ export function buildReportPdf(data: ReportData, options: ReportOptions): Uint8A
     doc.h1("Detailed visit log");
     if (data.log.length === 0) doc.note("No visits match the chosen filters.");
     else {
-      const cols: Col[] = [
+      const place = [show.city, show.area];
+      const flags = [true, true, true, show.city || show.area, true, show.status, show.outcome, el.notes];
+      const cols = keep<Col>(flags, [
         { title: "#", w: 0.6, align: "r" },
         { title: "Date", w: 2 },
         { title: "Shop", w: 2.8 },
-        { title: "City / Area", w: 2.2 },
+        { title: show.city && show.area ? "City / Area" : show.city ? "City" : "Area", w: 2.2 },
         { title: "Salesman", w: 1.8 },
         { title: "Purpose", w: 1.7 },
         { title: "Outcome", w: 1.8 },
-      ];
-      if (el.notes) cols.push({ title: "Notes", w: 3.4 });
+        { title: "Notes", w: 3.4 },
+      ]);
       doc.table(
         cols,
         data.log.map((r, i) => ({
-          cells: [num(i + 1), r.date, r.shop, `${r.city} / ${r.area}`, r.salesman, r.purpose, r.outcome, ...(el.notes ? [r.notes || "-"] : [])],
+          cells: keep(flags, [num(i + 1), r.date, r.shop, keep(place, [r.city, r.area]).join(" / "), r.salesman, r.purpose, r.outcome, r.notes || "-"]),
         })),
         7.6
       );
@@ -556,31 +596,55 @@ export function buildReportPdf(data: ReportData, options: ReportOptions): Uint8A
     }
   }
 
+  if (el.visited) {
+    doc.section(wide(false));
+    doc.h1("Visited shops in this period");
+    if (data.visited.length === 0) doc.note("No shop in this selection was visited in the period.");
+    else {
+      const flags = [true, true, show.city, show.area, true, true, true, show.outcome];
+      doc.table(
+        keep<Col>(flags, [
+          { title: "#", w: 0.7, align: "r" },
+          { title: "Shop", w: 3 },
+          { title: "City", w: 1.5 },
+          { title: "Area", w: 1.6 },
+          { title: "Salesman", w: 1.8 },
+          { title: "Visits", w: 0.9, align: "r" },
+          { title: "Last visit", w: 1.7 },
+          { title: "Last outcome", w: 1.7 },
+        ]),
+        data.visited.map((r, i) => ({ cells: keep(flags, [num(i + 1), r.shop, r.city, r.area, r.salesman, num(r.visits), r.last, r.outcome]) })),
+        7.8
+      );
+      doc.note(`${data.visited.length} of ${t.shopsInScope} shops had at least one visit made in the period.`);
+    }
+  }
+
   if (el.unvisited) {
     doc.section(wide(false));
-    doc.h1("Shops not visited in this period");
+    doc.h1("Not visited shops in this period");
     if (data.unvisited.length === 0) doc.note("Every shop in this selection was visited in the period.");
     else {
+      const flags = [true, true, show.city, show.area, true, true];
       doc.table(
-        [
+        keep<Col>(flags, [
           { title: "#", w: 0.7, align: "r" },
           { title: "Shop", w: 3.2 },
           { title: "City", w: 1.6 },
           { title: "Area", w: 1.8 },
           { title: "Salesman", w: 1.9 },
           { title: "Last visited", w: 1.5 },
-        ],
-        data.unvisited.map((r, i) => ({ cells: [num(i + 1), r.shop, r.city, r.area, r.salesman, r.last] })),
+        ]),
+        data.unvisited.map((r, i) => ({ cells: keep(flags, [num(i + 1), r.shop, r.city, r.area, r.salesman, r.last]) })),
         7.8
       );
-      doc.note(`${data.unvisited.length} shops had no visit made in the period.`);
+      doc.note(`${data.unvisited.length} of ${t.shopsInScope} shops had no visit made in the period.`);
     }
   }
 
   if (el.writtenSummary) {
     doc.section(wide(false));
-    doc.h1("Summary");
-    doc.summaryBox(data.summary);
+    doc.summaryBox("Summary", data.summary);
     doc.note("This summary is generated from the figures in this report.");
   }
 

@@ -32,24 +32,20 @@ export function isUnavailableEntry(v: Visit) {
   return !!v.unavailableReason || v.activity === "Others Reasons" || v.visitStatus === "Holiday";
 }
 
-/** A visit that actually took place. */
+/** A visit that actually took place. Old records marked as not visited never count. */
 export function isVisitMade(v: Visit) {
-  return !isUnavailableEntry(v) && v.visitStatus !== "Not Visited" && v.visitStatus !== "No Update";
+  const status: string = v.visitStatus;
+  return !isUnavailableEntry(v) && status !== "Not Visited" && status !== "No Update";
 }
 
 /** The "Other" choice of Purpose and Outcome is shown as "Other Reasons"; saved records keep "Other". */
 export const OTHER_LABEL = "Other Reasons";
 export const statusLabel = (value: string) => (value === "Other" ? OTHER_LABEL : value);
 
-/** Shops not visited or not updated: entries that carry no visit purpose of their own. */
-export const NON_PURPOSE_KINDS = ["Not Visited", "No Update"] as const;
-
-/** Visit Status parts: the Purpose choices of New Visit, then the entries above and visits saved without a purpose. */
+/** Visit Status parts: the Purpose choices of New Visit. */
 export const VISIT_KINDS = [
   ...VISIT_PURPOSES.filter((p): p is Exclude<typeof p, "Other"> => p !== "Other"),
   OTHER_LABEL,
-  ...NON_PURPOSE_KINDS,
-  "No Purpose",
 ] as const;
 
 export type VisitKind = (typeof VISIT_KINDS)[number];
@@ -60,14 +56,12 @@ export type VisitKind = (typeof VISIT_KINDS)[number];
  */
 export function visitKind(v: Visit): VisitKind {
   if (isUnavailableEntry(v)) return OTHER_LABEL;
-  if (v.visitStatus === "Not Visited") return "Not Visited";
-  if (v.visitStatus === "No Update") return "No Update";
   const purpose = (v.purpose || "").trim().toLowerCase();
   const listed = VISIT_PURPOSES.find((p) => p.toLowerCase() === purpose);
   if (listed) return listed === "Other" ? OTHER_LABEL : listed;
   if (purpose.includes("complaint") || v.activity === "Complaints Visits") return "Complaint";
   if (purpose.includes("recovery") || v.activity === "Recovery Visits") return "Recovery";
-  return purpose ? OTHER_LABEL : "No Purpose";
+  return OTHER_LABEL;
 }
 
 /** The Complaints and Recovery cards count the same visits as those Visit Status parts. */

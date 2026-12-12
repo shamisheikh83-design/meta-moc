@@ -226,7 +226,7 @@ export function OptiVisitApp({ onLock, onLoggedOut }: { onLock: () => void; onLo
               <div className="min-w-0">
                 <div className="truncate text-sm md:text-base font-semibold leading-none">Meta Opti Connect</div>
                 <div className="mt-0.5 truncate text-[0.625rem] capitalize opacity-80">
-                  {tab === "retailers" ? "team" : tab === "logins" ? "login records" : tab === "reports" ? "reports & analytics" : tab}
+                  {tab === "dashboard" ? "home" : tab === "retailers" ? "team" : tab === "logins" ? "login records" : tab === "reports" ? "reports & analytics" : tab}
                 </div>
               </div>
             </div>
@@ -1080,8 +1080,6 @@ const OUTCOME_COLORS: Record<Outcome, string> = {
 
 const STATUS_COLORS: Record<VisitStatus, string> = {
   Visited: "bg-emerald-100 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300",
-  "Not Visited": "bg-rose-100 text-rose-700 dark:bg-rose-950 dark:text-rose-300",
-  "No Update": "bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300",
   Holiday: "bg-amber-100 text-amber-700 dark:bg-amber-950 dark:text-amber-300",
 };
 
@@ -1547,7 +1545,9 @@ function VisitDialog({
   presetRetailer?: Retailer;
 }) {
   const [retailerId, setRetailerId] = useState(presetRetailer?.id ?? "");
-  const [date, setDate] = useState<string>(todayISODate());
+  // Empty means "today": the field then shows today, and the visit takes the day it is saved.
+  const [date, setDate] = useState("");
+  const [missing, setMissing] = useState<string[]>([]);
   const [query, setQuery] = useState("");
   const [resultsOpen, setResultsOpen] = useState(false);
   const [sort, setSort] = useState<"az" | "area">("az");
@@ -1555,7 +1555,7 @@ function VisitDialog({
   const [otherPurpose, setOtherPurpose] = useState("");
   const [area, setArea] = useState(() => presetRetailer?.area || (presetRetailer ? areasFromVisits(store.getVisits()).get(presetRetailer.id)?.[0] : "") || "");
   const [city, setCity] = useState(presetRetailer?.city ?? "");
-  const [outcome, setOutcome] = useState<Outcome>("Successful");
+  const [outcome, setOutcome] = useState<Outcome | "">("");
   const [outcomeReason, setOutcomeReason] = useState("");
   const [notes, setNotes] = useState("");
   const [askNewConnect, setAskNewConnect] = useState(false);
@@ -1614,10 +1614,12 @@ function VisitDialog({
 
   const save = () => {
     if (!canCreate) return toast.error("You don't have permission to record visits");
-    if (!retailerId) return toast.error("Please select a retailer");
-    if (!date) return toast.error("Please select a visit date");
-    if (purpose === "Other" && !otherPurpose.trim()) return toast.error("Please describe the purpose");
-    if (outcome === "Other" && !outcomeReason.trim()) return toast.error("Please give the reason for Other Reasons");
+    const gaps = [
+      !retailerId && "Retailer",
+      !purpose ? "Purpose" : purpose === "Other" && !otherPurpose.trim() && "Specify purpose",
+      !outcome ? "Outcome" : outcome === "Other" && !outcomeReason.trim() && "Specify reason",
+    ].filter((g): g is string => !!g);
+    if (gaps.length || !outcome) return setMissing(gaps);
     const finalPurpose = purpose === "Other" ? otherPurpose.trim() : purpose;
     const p = finalPurpose.toLowerCase();
     const derivedActivity: VisitActivity = p.includes("recovery")
@@ -1627,7 +1629,7 @@ function VisitDialog({
         : "Visits";
     const v: Visit = {
       id: uid(),
-      date: appTimestampOnDate(date),
+      date: appTimestampOnDate(date || todayISODate()),
       retailerId,
       salesman: salesman || "Unassigned",
       purpose: finalPurpose,
@@ -1661,11 +1663,11 @@ function VisitDialog({
       </DialogHeader>
       <div className="space-y-3">
         <Field label="Visit date">
-          <Input type="date" value={date} onChange={(e) => setDate(e.target.value)} />
+          <Input type="date" required value={date || todayISODate()} onChange={(e) => setDate(e.target.value)} />
         </Field>
 
         {presetRetailer ? (
-          <Field label="Retailer">
+          <Field label="Retailer *">
             <div className="rounded-md border bg-muted/40 px-3 py-2 text-sm">
               <div className="font-medium">{presetRetailer.name}</div>
               <div className="text-[0.6875rem] text-muted-foreground">
@@ -1677,7 +1679,7 @@ function VisitDialog({
           <p className="text-xs text-muted-foreground">Add a retailer first in the Retailers tab.</p>
         ) : (
           <>
-            <Field label="Retailer">
+            <Field label="Retailer *">
               <div className="relative">
                 <Search className="w-4 h-4 absolute left-3 top-3.5 -translate-y-1/2 text-muted-foreground pointer-events-none" />
                 <Input
@@ -1749,7 +1751,7 @@ function VisitDialog({
           </Field>
         </div>
 
-        <Field label="Purpose">
+        <Field label="Purpose *">
           <Select value={purpose} onValueChange={pickPurpose}>
             <SelectTrigger><SelectValue placeholder="Select purpose" /></SelectTrigger>
             <SelectContent>
@@ -1762,9 +1764,9 @@ function VisitDialog({
             <Input value={otherPurpose} onChange={(e) => setOtherPurpose(e.target.value)} placeholder="Enter purpose" />
           </Field>
         )}
-        <Field label="Outcome">
+        <Field label="Outcome *">
           <Select value={outcome} onValueChange={(v) => setOutcome(v as Outcome)}>
-            <SelectTrigger><SelectValue /></SelectTrigger>
+            <SelectTrigger><SelectValue placeholder="Select outcome" /></SelectTrigger>
             <SelectContent>
               {OUTCOMES.map((o) => <SelectItem key={o} value={o}>{statusLabel(o)}</SelectItem>)}
             </SelectContent>
@@ -1776,9 +1778,24 @@ function VisitDialog({
           </Field>
         )}
         <Field label="Notes"><Textarea value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Anything worth remembering..." rows={3} /></Field>
+        <p className="text-[0.6875rem] text-muted-foreground">* Compulsory</p>
       </div>
       <DialogFooter><Button onClick={save} className="w-full">Save visit</Button></DialogFooter>
       <DialogClose ref={closeRef} className="hidden" tabIndex={-1} aria-hidden />
+      <AlertDialog open={missing.length > 0} onOpenChange={(open) => !open && setMissing([])}>
+        <AlertDialogContent className="w-[calc(100%-2rem)] max-w-sm rounded-2xl sm:rounded-2xl">
+          <AlertDialogHeader>
+            <AlertDialogTitle>Compulsory fields missing</AlertDialogTitle>
+            <AlertDialogDescription>Please fill these to save the visit:</AlertDialogDescription>
+          </AlertDialogHeader>
+          <ul className="list-disc pl-5 text-sm font-semibold">
+            {missing.map((m) => <li key={m}>{m}</li>)}
+          </ul>
+          <AlertDialogFooter>
+            <AlertDialogCancel className="mt-0">OK</AlertDialogCancel>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
       <AlertDialog open={askNewConnect} onOpenChange={setAskNewConnect}>
         <AlertDialogContent className="w-[calc(100%-2rem)] max-w-sm gap-0 overflow-hidden rounded-2xl border-0 p-0 shadow-2xl sm:rounded-2xl">
           <div aria-hidden className="h-1.5 bg-primary" />
@@ -2202,11 +2219,11 @@ function AdjustViewPanel({
         )}
         {reposition && (
           <div className="flex items-center justify-between gap-2">
-            <p className="text-[0.625rem] text-muted-foreground">Drag a card name to move it (or use arrow keys). The Dashboard follows the same order.</p>
+            <p className="text-[0.625rem] text-muted-foreground">Drag a card name to move it (or use arrow keys). Home follows the same order.</p>
             <Button size="sm" variant="ghost" className="h-7 shrink-0 text-xs" onClick={() => onReorder([])}>Reset order</Button>
           </div>
         )}
-        {pickMode && pickedIds.length === 0 && <p className="text-[0.625rem] text-muted-foreground">No cards selected - pick at least one to see it on the Dashboard.</p>}
+        {pickMode && pickedIds.length === 0 && <p className="text-[0.625rem] text-muted-foreground">No cards selected - pick at least one to see it on Home.</p>}
       </section>
 
       {showReports && (
@@ -2319,9 +2336,6 @@ const KIND_COLORS: Record<VisitKind, string> = {
   Marketing: "bg-sky-600",
   Recovery: "bg-amber-500",
   "Other Reasons": "bg-fuchsia-600",
-  "Not Visited": "bg-pink-400",
-  "No Update": "bg-slate-400",
-  "No Purpose": "bg-stone-500",
 };
 
 /** A blank or unrecognised outcome counts as "Other", never silently left out. */
@@ -2549,8 +2563,8 @@ function ReportsPanels({
   };
 
   // Each visit sits in exactly one part, so the parts add up to the number on the heading.
-  // Every New Visit purpose is listed, even at 0; "No Purpose" only when such visits exist.
-  const allVisitSegments = VISIT_KINDS.filter((k) => k !== "No Purpose" || activityCounts.kinds[k] > 0).map((k) => ({
+  // Every New Visit purpose is listed, even at 0.
+  const allVisitSegments = VISIT_KINDS.map((k) => ({
     key: k as string,
     count: activityCounts.kinds[k],
     bg: KIND_COLORS[k],
@@ -2735,8 +2749,6 @@ function ReportsPanels({
 
 const STATUS_BAR: Record<VisitStatus, string> = {
   Visited: "bg-emerald-500",
-  "Not Visited": "bg-rose-300",
-  "No Update": "bg-slate-400",
   Holiday: "bg-amber-500",
 };
 
@@ -5764,7 +5776,7 @@ function SettingsPanel({
       {allow("setting.recentVisits") && (
         <SettingsSection title="Recent Visits Window" icon={<Clock className="w-4 h-4 text-muted-foreground" />}>
           <p className="text-xs text-muted-foreground">
-            Controls the Dashboard's Recent Visits list for every user: shows visits from the last N days of the selected
+            Controls the Recent Visits list on Home for every user: shows visits from the last N days of the selected
             date range, capped at a maximum quantity — whichever limit is hit first.
           </p>
           <div className="grid grid-cols-2 gap-3">

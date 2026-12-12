@@ -18,8 +18,8 @@ import { addDaysToDateKey, appDateKey, formatAppDateTime } from "@/lib/app-time"
 import type { AppUser } from "@/lib/optivisit-access";
 import { OUTCOMES, store, type Retailer, type Salesman, type Visit } from "@/lib/optivisit-store";
 import { nextReportNumber, saveReportEntry, userCode, type ReportLogEntry } from "@/lib/report-log";
-import { statusLabel, VISIT_KINDS } from "@/lib/report-counts";
-import { buildReport, emptyFilters, NO_AREA, NO_CITY, visitArea, visitCity, type ReportFilters } from "@/lib/report-data";
+import { statusLabel, VISIT_KINDS, visitKind } from "@/lib/report-counts";
+import { buildReport, emptyFilters, NO_AREA, NO_CITY, visitArea, visitCity, visitsInScope, type ReportFilters, type SkipField } from "@/lib/report-data";
 import { buildReportPdf, REPORT_THEMES, type ReportOptions, type ReportOrientation, type ReportThemeId } from "@/lib/report-pdf";
 import { visitRangeForPreset } from "@/lib/visit-counts";
 
@@ -42,9 +42,29 @@ function presetRange(preset: Preset): { from: string; to: string } {
   return visitRangeForPreset(preset);
 }
 
-/** A button that opens a checklist: nothing ticked means all. */
-function MultiPick({ label, options, value, onChange, all = "All" }: { label: string; options: string[]; value: string[]; onChange: (next: string[]) => void; all?: string }) {
-  const summary = value.length === 0 ? all : value.length === 1 ? value[0] : `${value.length} selected`;
+/** What a checklist field is set to: everything, some of it, nothing ticked yet, or left out of the report. */
+type PickState = { value: string[]; none: boolean; off: boolean };
+
+/** A button that opens a checklist. All is the default; an empty `value` means all. */
+function MultiPick({ label, options, value, none, off, onChange, canSkip = false }: PickState & {
+  label: string;
+  options: string[];
+  onChange: (next: PickState) => void;
+  canSkip?: boolean;
+}) {
+  const all = !off && !none && value.length === 0;
+  const summary = off ? "Not added" : none ? "None ticked" : all ? "All" : value.length === 1 ? value[0] : `${value.length} selected`;
+  const ticked = off || none ? [] : all ? options : value;
+  const toggle = (option: string, on: boolean) => {
+    const next = on ? [...ticked, option] : ticked.filter((v) => v !== option);
+    const every = options.every((o) => next.includes(o));
+    onChange({ value: every ? [] : next, none: !every && next.length === 0, off: false });
+  };
+  const choice = (name: string, active: boolean, state: PickState, wide = false) => (
+    <Button type="button" size="sm" variant={active ? "default" : "outline"} aria-pressed={active} className={`h-8 text-[0.6875rem] ${wide ? "col-span-2" : ""}`} onClick={() => onChange(state)}>
+      {name}
+    </Button>
+  );
   return (
     <div className="min-w-0 space-y-1">
       <Label className="text-[0.6875rem] text-muted-foreground">{label}</Label>
@@ -56,17 +76,16 @@ function MultiPick({ label, options, value, onChange, all = "All" }: { label: st
           </Button>
         </PopoverTrigger>
         <PopoverContent align="start" className="w-64 p-2">
-          <div className="mb-1 flex items-center justify-between px-1 text-[0.6875rem] text-muted-foreground">
-            <span>{value.length ? `${value.length} selected` : all}</span>
-            <button type="button" className="underline disabled:no-underline disabled:opacity-40" disabled={value.length === 0} onClick={() => onChange([])}>
-              Clear
-            </button>
+          <div className="mb-1.5 grid grid-cols-2 gap-1.5 border-b pb-2">
+            {choice("All", all, { value: [], none: false, off: false })}
+            {choice("Uncheck All", none, { value: [], none: true, off: false })}
+            {canSkip && choice("Do not Add this", off, { value: [], none: false, off: true }, true)}
           </div>
-          <div className="max-h-60 space-y-0.5 overflow-y-auto">
-            {options.length === 0 && <p className="px-1 py-2 text-xs text-muted-foreground">Nothing to choose from.</p>}
+          <div className="max-h-56 space-y-0.5 overflow-y-auto">
+            {options.length === 0 && <p className="px-1 py-2 text-xs text-muted-foreground">No visits for these salesmen and dates.</p>}
             {options.map((option) => (
               <label key={option} className="flex cursor-pointer items-center gap-2 rounded px-1 py-1.5 text-xs hover:bg-muted">
-                <Checkbox checked={value.includes(option)} onCheckedChange={(on) => onChange(on ? [...value, option] : value.filter((v) => v !== option))} />
+                <Checkbox checked={ticked.includes(option)} onCheckedChange={(on) => toggle(option, on === true)} />
                 <span className="min-w-0 truncate">{option}</span>
               </label>
             ))}
@@ -76,6 +95,11 @@ function MultiPick({ label, options, value, onChange, all = "All" }: { label: st
     </div>
   );
 }
+
+type PickKey = "salesmen" | SkipField;
+const PICK_LABELS: Record<PickKey, string> = { salesmen: "Salesmen", cities: "Cities", areas: "Areas", kinds: "Visit Status", outcomes: "Outcome" };
+/** Stands for "nothing ticked": it matches no visit and no shop. */
+const NOTHING = "\u0000";
 
 const PARTS: { id: keyof ReportOptions["sections"]; label: string; hint: string }[] = [
   { id: "summary", label: "Summary report", hint: "Visit Status and Outcome tables, with charts" },
@@ -91,7 +115,8 @@ const ELEMENTS: { id: keyof ReportOptions["elements"]; label: string; hint: stri
   { id: "charts", label: "Charts", hint: "Bar charts under the tables" },
   { id: "areas", label: "Areas under each city", hint: "City & area wise part" },
   { id: "notes", label: "Notes column", hint: "Visit notes in the visit log" },
-  { id: "unvisited", label: "Shops not visited", hint: "List of shops with no visit in the period" },
+  { id: "visited", label: "Visited shops table", hint: "Shops visited in the period, with visit count and last visit" },
+  { id: "unvisited", label: "Not visited shops table", hint: "Shops with no visit in the period" },
   { id: "writtenSummary", label: "Written summary at the end", hint: "Plain sentences worked out from the figures" },
 ];
 
@@ -101,6 +126,13 @@ const ORIENTATIONS: { id: ReportOrientation; label: string; hint: string }[] = [
   { id: "auto", label: "Automatic", hint: "Wide tables sideways, the rest upright" },
 ];
 
+const SHOP_LISTS = [
+  { id: "both", label: "Visited and Not visited" },
+  { id: "visited", label: "Visited only" },
+  { id: "unvisited", label: "Not visited only" },
+] as const;
+type ShopList = (typeof SHOP_LISTS)[number]["id"];
+
 const swatch = (id: ReportThemeId) => REPORT_THEMES.find((t) => t.id === id)?.palette.slice(0, 3) ?? [];
 
 type ReportChoices = Pick<ReportOptions, "title" | "sections" | "elements" | "theme" | "orientation">;
@@ -108,7 +140,7 @@ type ReportChoices = Pick<ReportOptions, "title" | "sections" | "elements" | "th
 const DEFAULT_CHOICES: ReportChoices = {
   title: "Visit Report",
   sections: { summary: true, salesmen: false, cities: false, log: false },
-  elements: { cover: true, filters: true, keyFigures: true, charts: true, areas: true, notes: true, unvisited: true, writtenSummary: true },
+  elements: { cover: true, filters: true, keyFigures: true, charts: true, areas: true, notes: true, visited: true, unvisited: true, writtenSummary: true },
   theme: "teal",
   orientation: "portrait",
 };
@@ -135,7 +167,7 @@ function CreateReportDialog({
   const [busy, setBusy] = useState(false);
   const { sections, elements, theme, orientation } = choices;
 
-  const nothing = !Object.values(sections).some(Boolean) && !elements.unvisited && !elements.writtenSummary && !elements.keyFigures;
+  const nothing = !Object.values(sections).some(Boolean) && !elements.visited && !elements.unvisited && !elements.writtenSummary && !elements.keyFigures;
 
   const make = (action: "download" | "open") => {
     setBusy(true);
@@ -290,30 +322,69 @@ export function ReportsAnalytics({
 }) {
   const [preset, setPreset] = useState<Preset>("month");
   const [filters, setFilters] = useState<ReportFilters>(() => ({ ...emptyFilters(), ...presetRange("month") }));
+  const [shopList, setShopList] = useState<ShopList>("both");
+  const showVisited = shopList !== "unvisited";
+  const showUnvisited = shopList !== "visited";
   const set = (patch: Partial<ReportFilters>) => setFilters((f) => ({ ...f, ...patch }));
+  /** Fields with nothing ticked: no report can be made until something is chosen. */
+  const [unticked, setUnticked] = useState<PickKey[]>([]);
+  const skip = filters.skip ?? [];
+  const pickProps = (key: PickKey) => ({
+    label: PICK_LABELS[key],
+    value: filters[key],
+    none: unticked.includes(key),
+    off: key !== "salesmen" && skip.includes(key),
+    onChange: ({ value, none, off }: PickState) => {
+      // Areas belong to cities, so a new city choice starts the areas afresh.
+      const areasReset = key === "cities";
+      setUnticked((u) => [...u.filter((k) => k !== key && !(areasReset && k === "areas")), ...(none ? [key] : [])]);
+      setFilters((f) => ({
+        ...f,
+        [key]: value,
+        ...(areasReset ? { areas: [] } : {}),
+        ...(key === "salesmen" ? {} : { skip: [...(f.skip ?? []).filter((k) => k !== key), ...(off ? [key] : [])] }),
+      }));
+    },
+  });
+  /** The filters as applied: a field with nothing ticked matches nothing. */
+  const applied = useMemo(() => {
+    const next = { ...filters };
+    unticked.forEach((key) => (next[key] = [NOTHING]));
+    return next;
+  }, [filters, unticked]);
 
   const lookup = useMemo(() => new Map(retailers.map((r) => [r.id, r])), [retailers]);
   const salesmanNames = useMemo(
     () => Array.from(new Set([...salesmen.map((s) => s.name), ...visits.map((v) => v.salesman)].filter(Boolean))).sort((a, b) => a.localeCompare(b)),
     [salesmen, visits]
   );
-  const cityNames = useMemo(() => {
-    const names = new Set(visits.map((v) => visitCity(v, lookup)));
-    retailers.forEach((r) => names.add(visitCity({ city: r.city, retailerId: r.id } as Visit, lookup)));
-    return Array.from(names).sort((a, b) => (a === NO_CITY ? 1 : b === NO_CITY ? -1 : a.localeCompare(b)));
-  }, [visits, retailers, lookup]);
-  const areaNames = useMemo(() => {
-    const names = new Set<string>();
-    visits.forEach((v) => {
-      if (!filters.cities.length || filters.cities.includes(visitCity(v, lookup))) names.add(visitArea(v, lookup));
-    });
-    return Array.from(names).sort((a, b) => (a === NO_AREA ? 1 : b === NO_AREA ? -1 : a.localeCompare(b)));
-  }, [visits, lookup, filters.cities]);
-  const kindNames = useMemo(() => VISIT_KINDS.map((k) => k as string), []);
-  const outcomeNames = useMemo(() => Array.from(new Set(OUTCOMES.map((o) => statusLabel(o)))), []);
+  // Cities, areas, Visit Status and Outcome offer only what the chosen salesmen recorded in the chosen dates.
+  // A choice already ticked stays listed, so it can always be seen and unticked.
+  const recorded = useMemo(
+    () => visitsInScope(visits, retailers, { ...emptyFilters(), from: applied.from, to: applied.to, salesmen: applied.salesmen }),
+    [visits, retailers, applied.from, applied.to, applied.salesmen]
+  );
+  const places = (found: string[], chosen: string[], last: string) =>
+    Array.from(new Set([...found, ...chosen])).sort((a, b) => (a === last ? 1 : b === last ? -1 : a.localeCompare(b)));
+  const cityNames = places(recorded.map((v) => visitCity(v, lookup)), filters.cities, NO_CITY);
+  const areaNames = places(
+    recorded.filter((v) => !applied.cities.length || applied.cities.includes(visitCity(v, lookup))).map((v) => visitArea(v, lookup)),
+    filters.areas,
+    NO_AREA
+  );
+  const kindsFound = new Set<string>([...recorded.map(visitKind), ...filters.kinds]);
+  const kindNames = VISIT_KINDS.filter((k) => kindsFound.has(k)) as string[];
+  const outcomesFound = new Set([...recorded.map((v) => statusLabel(v.outcome)), ...filters.outcomes]);
+  const outcomeNames = Array.from(new Set(OUTCOMES.map((o) => statusLabel(o)))).filter((o) => outcomesFound.has(o));
 
-  const data = useMemo(() => buildReport({ visits, retailers, salesmen, filters }), [visits, retailers, salesmen, filters]);
+  const data = useMemo(() => buildReport({ visits, retailers, salesmen, filters: applied }), [visits, retailers, salesmen, applied]);
   const t = data.totals;
+  const show = data.show;
+  const keep = (flags: boolean[], cells: string[]) => cells.filter((_, i) => flags[i]);
+  const place = (city: string, area: string) => keep([show.city, show.area], [city, area]).join(" / ");
+  const placeHead = [show.city && "City", show.area && "Area"].filter(Boolean).join(" / ");
+  const hasPlace = show.city || show.area;
+  const waiting = unticked.map((k) => PICK_LABELS[k]).join(", ");
 
   const choosePreset = (next: Preset) => {
     setPreset(next);
@@ -322,6 +393,8 @@ export function ReportsAnalytics({
   };
   const reset = () => {
     setPreset("month");
+    setShopList("both");
+    setUnticked([]);
     setFilters({ ...emptyFilters(), ...presetRange("month") });
   };
 
@@ -343,7 +416,7 @@ export function ReportsAnalytics({
         by: currentUser?.id ?? "owner",
         byName: currentUser?.name ?? "",
         title: choices.title.trim() || "Visit Report",
-        parts: [...PARTS.filter((p) => choices.sections[p.id]).map((p) => p.label), ...(choices.elements.unvisited ? ["Shops not visited"] : []), ...(choices.elements.writtenSummary ? ["Written summary"] : [])],
+        parts: [...PARTS.filter((p) => choices.sections[p.id]).map((p) => p.label), ...(choices.elements.visited ? ["Visited shops"] : []), ...(choices.elements.unvisited ? ["Not visited shops"] : []), ...(choices.elements.writtenSummary ? ["Written summary"] : [])],
         period: data.period,
         salesmen: salesmenText,
         visits: t.visits,
@@ -353,8 +426,12 @@ export function ReportsAnalytics({
     );
   const recreate = (entry: ReportLogEntry) => {
     setFilters(entry.filters);
+    setUnticked([]);
     setPreset(entry.filters.from || entry.filters.to ? "custom" : "all");
-    openDialog(entry.options);
+    const { visited: hadVisited, unvisited: hadUnvisited } = entry.options.elements;
+    setShopList(hadVisited && !hadUnvisited ? "visited" : hadUnvisited && !hadVisited ? "unvisited" : "both");
+    // Reports made before the Visited shops table existed have no choice saved for it.
+    openDialog({ ...entry.options, elements: { ...entry.options.elements, visited: !!hadVisited } });
   };
 
   return (
@@ -366,7 +443,7 @@ export function ReportsAnalytics({
             <RotateCcw className="h-3.5 w-3.5" /> Reset
           </Button>
           {canPdf && (
-            <Button type="button" className="h-9 gap-1.5" disabled={t.visits === 0 && t.shopsNotVisited === 0} onClick={() => openDialog(null)}>
+            <Button type="button" className="h-9 gap-1.5" disabled={unticked.length > 0 || (t.visits === 0 && t.shopsInScope === 0)} onClick={() => openDialog(null)}>
               <FileText className="h-4 w-4" /> Create PDF report
             </Button>
           )}
@@ -398,25 +475,35 @@ export function ReportsAnalytics({
               <p className="pb-2 text-xs font-semibold text-primary">{data.period}</p>
             </div>
           )}
-          <MultiPick label="Salesmen" options={salesmanNames} value={filters.salesmen} onChange={(salesmen) => set({ salesmen })} all={`All (${salesmanNames.length})`} />
-          <MultiPick label="Cities" options={cityNames} value={filters.cities} onChange={(cities) => set({ cities, areas: [] })} />
-          <MultiPick label="Areas" options={areaNames} value={filters.areas} onChange={(areas) => set({ areas })} />
-          <MultiPick label="Visit Status" options={kindNames} value={filters.kinds} onChange={(kinds) => set({ kinds })} />
-          <MultiPick label="Outcome" options={outcomeNames} value={filters.outcomes} onChange={(outcomes) => set({ outcomes })} />
+        </div>
+        <div className="grid grid-cols-2 gap-2 md:grid-cols-3">
+          <MultiPick {...pickProps("salesmen")} options={salesmanNames} />
+          <MultiPick {...pickProps("cities")} options={cityNames} canSkip />
+          <MultiPick {...pickProps("areas")} options={areaNames} canSkip />
+          <MultiPick {...pickProps("kinds")} options={kindNames} canSkip />
+          <MultiPick {...pickProps("outcomes")} options={outcomeNames} canSkip />
+          <div className="min-w-0 space-y-1">
+            <Label className="text-[0.6875rem] text-muted-foreground">Shop tables</Label>
+            <Select value={shopList} onValueChange={(v) => setShopList(v as ShopList)}>
+              <SelectTrigger aria-label="Shop tables" className="h-9 w-full text-xs"><SelectValue /></SelectTrigger>
+              <SelectContent>{SHOP_LISTS.map((o) => <SelectItem key={o.id} value={o.id}>{o.label}</SelectItem>)}</SelectContent>
+            </Select>
+          </div>
         </div>
         <p className="text-xs text-muted-foreground">
-          Figures below follow these choices at once. Nothing ticked means all.
+          Figures below follow these choices at once. Each list shows what the chosen salesmen recorded in the chosen dates.
         </p>
+        {waiting && <p className="text-xs text-destructive">Nothing is ticked in {waiting}. Tick at least one, or choose All{unticked.some((k) => k !== "salesmen") ? " or Do not Add this" : ""}.</p>}
       </section>
 
       <section className="grid grid-cols-2 gap-2 md:grid-cols-4">
         <Figure label="Visits counted" value={t.visits} sub={`${t.made} visits made`} />
         <Figure label="Shops visited" value={t.shops} sub={t.shopsInScope ? `${t.coveragePct}% of ${t.shopsInScope} in selection` : undefined} />
-        <Figure label="Success rate" value={`${t.successRate}%`} sub={`${t.successful} Successful`} />
-        <Figure label="Satisfaction level" value={`${t.satisfactionLevel}%`} sub={`${t.satisfactory} Satisfactory`} />
+        {show.outcome && <Figure label="Success rate" value={`${t.successRate}%`} sub={`${t.successful} Successful`} />}
+        {show.outcome && <Figure label="Satisfaction level" value={`${t.satisfactionLevel}%`} sub={`${t.satisfactory} Satisfactory`} />}
         <Figure label="Salesmen" value={t.salesmen} sub={`${t.days} working days`} />
-        <Figure label="Cities / Areas" value={`${t.cities} / ${t.areas}`} />
-        <Figure label="Complaints" value={t.complaints} />
+        {hasPlace && <Figure label={[show.city && "Cities", show.area && "Areas"].filter(Boolean).join(" / ")} value={keep([show.city, show.area], [String(t.cities), String(t.areas)]).join(" / ")} />}
+        {show.status && <Figure label="Complaints" value={t.complaints} />}
         <Figure label="Shops not visited" value={t.shopsNotVisited} sub={t.shopsInScope ? `of ${t.shopsInScope} in selection` : undefined} />
       </section>
 
@@ -427,29 +514,29 @@ export function ReportsAnalytics({
         </ul>
       </section>
 
-      <section className="grid gap-3 md:grid-cols-2">
-        <div className="space-y-2 rounded-2xl border bg-card p-3 sm:p-4">
+      <section className={`grid gap-3 ${show.status && show.outcome ? "md:grid-cols-2" : ""}`}>
+        {show.status && <div className="space-y-2 rounded-2xl border bg-card p-3 sm:p-4">
           <h3 className="text-sm font-semibold">Visit Status</h3>
           {data.status.length === 0 ? (
             <p className="text-xs text-muted-foreground">No visits match.</p>
           ) : (
             data.status.map((row) => <Bar key={row.label} label={row.label} count={row.count} total={t.visits} />)
           )}
-        </div>
-        <div className="space-y-2 rounded-2xl border bg-card p-3 sm:p-4">
+        </div>}
+        {show.outcome && <div className="space-y-2 rounded-2xl border bg-card p-3 sm:p-4">
           <h3 className="text-sm font-semibold">Outcome</h3>
           {data.outcome.length === 0 ? (
             <p className="text-xs text-muted-foreground">No visits match.</p>
           ) : (
             data.outcome.map((row) => <Bar key={row.label} label={row.label} count={row.count} total={t.visits} />)
           )}
-        </div>
+        </div>}
       </section>
 
       <section className="overflow-hidden rounded-2xl border bg-card">
         <h3 className="px-3 pt-3 text-sm font-semibold sm:px-4">Salesmen</h3>
         {data.salesmen.length === 0 ? (
-          <p className="p-3 text-xs text-muted-foreground sm:px-4">No visits match.</p>
+          <p className="p-3 text-xs text-muted-foreground sm:px-4">No visits or shops match.</p>
         ) : (
           <div className="overflow-x-auto p-2 sm:p-3">
             <table className="w-full min-w-[30rem] text-xs">
@@ -457,8 +544,9 @@ export function ReportsAnalytics({
                 <tr className="border-b text-left text-muted-foreground">
                   <th className="px-2 py-1.5 font-medium">Salesman</th>
                   <th className="px-2 py-1.5 text-right font-medium">Visits</th>
-                  <th className="px-2 py-1.5 text-right font-medium">Shops</th>
-                  <th className="px-2 py-1.5 text-right font-medium">Success</th>
+                  {show.outcome && <th className="px-2 py-1.5 text-right font-medium">Success</th>}
+                  <th className="px-2 py-1.5 text-right font-medium">Total shops</th>
+                  <th className="px-2 py-1.5 text-right font-medium">Visited</th>
                   <th className="px-2 py-1.5 text-right font-medium">Not visited</th>
                 </tr>
               </thead>
@@ -467,16 +555,42 @@ export function ReportsAnalytics({
                   <tr key={s.name} className="border-b last:border-0">
                     <td className="px-2 py-1.5">{s.name}</td>
                     <td className="px-2 py-1.5 text-right tabular-nums">{s.visits}</td>
-                    <td className="px-2 py-1.5 text-right tabular-nums">{s.shops}</td>
-                    <td className="px-2 py-1.5 text-right tabular-nums">{s.successRate}%</td>
-                    <td className="px-2 py-1.5 text-right tabular-nums">{s.notVisited}</td>
+                    {show.outcome && <td className="px-2 py-1.5 text-right tabular-nums">{s.successRate}%</td>}
+                    <td className="px-2 py-1.5 text-right tabular-nums">{s.shopsTotal}</td>
+                    <td className="px-2 py-1.5 text-right tabular-nums">{s.shopsVisited}</td>
+                    <td className="px-2 py-1.5 text-right font-semibold tabular-nums">{s.shopsNotVisited}</td>
                   </tr>
                 ))}
+                <tr className="border-t font-semibold">
+                  <td className="px-2 py-1.5">All salesmen</td>
+                  <td className="px-2 py-1.5 text-right tabular-nums">{t.visits}</td>
+                  {show.outcome && <td className="px-2 py-1.5 text-right tabular-nums">{t.successRate}%</td>}
+                  <td className="px-2 py-1.5 text-right tabular-nums">{t.shopsInScope}</td>
+                  <td className="px-2 py-1.5 text-right tabular-nums">{t.shops}</td>
+                  <td className="px-2 py-1.5 text-right tabular-nums">{t.shopsNotVisited}</td>
+                </tr>
               </tbody>
             </table>
           </div>
         )}
       </section>
+
+      {showVisited && (
+        <ShopTable
+          title="Visited shops"
+          empty="No shop in this selection was visited in the period."
+          head={keep([true, hasPlace, true, true, true, show.outcome], ["Shop", placeHead, "Salesman", "Visits", "Last visit", "Last outcome"])}
+          rows={data.visited.map((r) => keep([true, hasPlace, true, true, true, show.outcome], [r.shop, place(r.city, r.area), r.salesman, String(r.visits), r.last, r.outcome]))}
+        />
+      )}
+      {showUnvisited && (
+        <ShopTable
+          title="Not visited shops"
+          empty="Every shop in this selection was visited in the period."
+          head={keep([true, hasPlace, true, true], ["Shop", placeHead, "Salesman", "Last visited"])}
+          rows={data.unvisited.map((r) => keep([true, hasPlace, true, true], [r.shop, place(r.city, r.area), r.salesman, r.last]))}
+        />
+      )}
 
       <section className="space-y-2 rounded-2xl border bg-card p-3 sm:p-4">
         <div className="flex items-baseline justify-between gap-2">
@@ -520,7 +634,7 @@ export function ReportsAnalytics({
         key={dlg.key}
         open={dlg.open}
         onOpenChange={(open) => setDlg((d) => ({ ...d, open }))}
-        seed={dlg.seed}
+        seed={dlg.seed ?? { ...DEFAULT_CHOICES, elements: { ...DEFAULT_CHOICES.elements, visited: showVisited, unvisited: showUnvisited } }}
         number={dlg.number}
         summaryLine={summaryLine}
         build={(options) => buildReportPdf(data, { ...options, createdBy: currentUser?.name ?? "" })}
@@ -529,6 +643,44 @@ export function ReportsAnalytics({
 
       {!canPdf && <p className="text-xs text-muted-foreground">Creating PDF reports is switched off for your account.</p>}
     </div>
+  );
+}
+
+/** One list of shops on screen: the first ten rows, with a button for the rest. */
+function ShopTable({ title, empty, head, rows }: { title: string; empty: string; head: string[]; rows: string[][] }) {
+  const [all, setAll] = useState(false);
+  return (
+    <section className="overflow-hidden rounded-2xl border bg-card">
+      <div className="flex items-baseline justify-between gap-2 px-3 pt-3 sm:px-4">
+        <h3 className="text-sm font-semibold">{title}</h3>
+        <span className="text-[0.6875rem] text-muted-foreground">{rows.length} shop{rows.length === 1 ? "" : "s"}</span>
+      </div>
+      {rows.length === 0 ? (
+        <p className="p-3 text-xs text-muted-foreground sm:px-4">{empty}</p>
+      ) : (
+        <div className="overflow-x-auto p-2 sm:p-3">
+          <table className="w-full min-w-[34rem] text-xs">
+            <thead>
+              <tr className="border-b text-left text-muted-foreground">
+                {head.map((h) => <th key={h} className="px-2 py-1.5 font-medium">{h}</th>)}
+              </tr>
+            </thead>
+            <tbody>
+              {(all ? rows : rows.slice(0, 10)).map((cells, i) => (
+                <tr key={i} className="border-b last:border-0">
+                  {cells.map((cell, k) => <td key={k} className="px-2 py-1.5">{cell}</td>)}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+      {rows.length > 10 && (
+        <button type="button" className="px-4 pb-3 text-xs underline" onClick={() => setAll((v) => !v)}>
+          {all ? "Show fewer" : `Show all ${rows.length}`}
+        </button>
+      )}
+    </section>
   );
 }
 

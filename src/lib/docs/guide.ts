@@ -21,7 +21,7 @@ export const guide: DocData = {
       "Choose the date and shop. The salesman is the shop's assigned salesman. Check City and Area, then choose Purpose and Outcome.",
       "Search the shop by name, area, salesman, owner or phone. An area you save for a shop that has none is added to that shop.",
       "Choosing New connect asks you to confirm: Cancel keeps it, Add Retailer opens Team › Retailers (the visit form closes). Other Reasons needs the purpose or reason written.",
-      "Add notes if useful and tap Save visit. A shop must already be in Team › Retailers.",
+      "Retailer, Purpose and Outcome are compulsory. Add notes if useful and tap Save visit. A shop must already be in Team › Retailers.",
     ]),
     topic("Home: cards and reports", [
       "Cards show today, this week, this month and more. Tap a card to see what is behind it; Cities / Areas lists the names visited in the chosen period.",
@@ -60,7 +60,7 @@ export const guide: DocData = {
     topic("Settings", [
       "User Management: users, access levels and who may see what. It shows \"Signed out\" until you enter your PIN.",
       "Appearance: your colours and icons, and View & Text Size for your layout, letter size and Menu size.",
-      "Statuses Visibility (Super Users, in User Management): tick which Visit Status parts, Outcomes and Dashboard Cards Home shows, then Apply For Me, Apply to Selection or Apply for all users.",
+      "Statuses Visibility (Super Users, in User Management): tick which Visit Status parts, Outcomes and Home Cards Home shows, then Apply For Me, Apply to Selection or Apply for all users.",
       "Recent Visits Window and Security: the Recent visits list, your PIN and Lock app. Both and Danger zone start closed; tap a heading to open.",
       "Backup & Restore (Super Users): save Settings or Data to a file, or restore one. Both ask a Super User PIN first.",
       "Documents: troubleshooting chart, this guide, the User Manual, the Change Log and Build, Version & Serialization, each with Download PDF.",
@@ -71,6 +71,8 @@ export const guide: DocData = {
     topic("Reports & Analytics", [
       "Only Super Users and Admins can have this tab, and the owner account switches it on for them.",
       "Choose the period, salesmen, cities, areas, Visit Status and Outcome. The figures and the written summary change at once.",
+      "The lists offer what was recorded for the chosen salesmen and dates. Each has All and Uncheck All; Cities, Areas, Visit Status and Outcome also have Do not Add this, to leave that field out of the report.",
+      "Visited shops and Not visited shops are listed in two separate tables, and the Salesmen table counts both for each salesman. Shop tables picks which of the two to show.",
       "Tap Create PDF report, then tick what to include: report parts, elements, colour scheme and page layout.",
       "Each report gets a number such as RPT-202612-EA-017, used as the file name and printed on every page. Report history lists them, and Make again rebuilds one.",
       "Download PDF saves it; Open preview shows it in a new tab. Long tables continue on the next page with their headings repeated.",

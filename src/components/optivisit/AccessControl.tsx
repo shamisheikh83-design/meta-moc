@@ -463,7 +463,7 @@ function RecordsAccessDialog({ user, onChanged }: { user: AppUser; onChanged: ()
 }
 
 /* --------------- statuses visibility --------------- */
-/** Which Visit Status parts, outcomes and cards the Dashboard shows: for all users, for me, or for chosen users. */
+/** Which Visit Status parts, outcomes and cards Home shows: for all users, for me, or for chosen users. */
 function StatusVisibilityDialog({ users, currentUser }: { users: AppUser[]; currentUser: AppUser }) {
   const [open, setOpen] = useState(false);
   const [picking, setPicking] = useState(false);
@@ -520,12 +520,12 @@ function StatusVisibilityDialog({ users, currentUser }: { users: AppUser[]; curr
         {!picking ? (
           <>
             <p className="text-xs text-muted-foreground">
-              Ticked items are shown on the Dashboard. Hiding one removes no visits and changes no totals.
+              Ticked items are shown on Home. Hiding one removes no visits and changes no totals.
             </p>
             <div className="grid grid-cols-2 items-start gap-2 sm:grid-cols-3 sm:gap-3">
               {group("visit", "Visit Status", parts(VISIT_KINDS))}
               {group("outcome", "Outcome", parts(OUTCOMES))}
-              {group("cards", "Dashboard Cards", DASHBOARD_CARDS)}
+              {group("cards", "Home Cards", DASHBOARD_CARDS)}
             </div>
             <div className="grid gap-2 sm:grid-cols-3">
               <Button variant="outline" onClick={() => apply([currentUser.id], "Applied for you")}>Apply For Me</Button>

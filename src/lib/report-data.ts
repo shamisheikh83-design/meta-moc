@@ -13,11 +13,23 @@ export type ReportFilters = {
   salesmen: string[];
   cities: string[];
   areas: string[];
-  /** Visit Status parts, such as "Engagement" or "Not Visited" */
+  /** Visit Status parts, such as "Engagement" or "Recovery" */
   kinds: string[];
   /** Outcomes as shown on screen, such as "Successful" */
   outcomes: string[];
+  /** Fields left out of the report altogether ("Do not Add this"). */
+  skip?: SkipField[];
 };
+
+export type SkipField = "cities" | "areas" | "kinds" | "outcomes";
+
+/** Which parts of a report to show, from the fields left out. */
+export const shownFields = (skip: SkipField[] = []) => ({
+  city: !skip.includes("cities"),
+  area: !skip.includes("areas"),
+  status: !skip.includes("kinds"),
+  outcome: !skip.includes("outcomes"),
+});
 
 export const NO_CITY = "No city";
 export const NO_AREA = "No area";
@@ -73,14 +85,19 @@ export type SalesmanRow = {
   satisfactory: number;
   complaints: number;
   recovery: number;
-  notVisited: number;
+  /** Shops of this salesman in the selection, split into visited and not visited */
+  shopsTotal: number;
+  shopsVisited: number;
+  shopsNotVisited: number;
 };
 export type AreaRow = { area: string; visits: number; shops: number; shopsTotal: number; notVisited: number };
 export type CityRow = AreaRow & { city: string; areas: AreaRow[] };
 export type LogRow = { date: string; shop: string; city: string; area: string; salesman: string; purpose: string; outcome: string; notes: string };
 export type UnvisitedRow = { shop: string; city: string; area: string; salesman: string; last: string };
+export type VisitedRow = { shop: string; city: string; area: string; salesman: string; visits: number; last: string; outcome: string };
 
 export type ReportData = {
+  show: ReturnType<typeof shownFields>;
   period: string;
   filtersText: string[];
   totals: {
@@ -97,7 +114,6 @@ export type ReportData = {
     satisfactionLevel: number;
     complaints: number;
     recovery: number;
-    notVisited: number;
     shopsInScope: number;
     shopsNotVisited: number;
     coveragePct: number;
@@ -107,6 +123,7 @@ export type ReportData = {
   salesmen: SalesmanRow[];
   cities: CityRow[];
   log: LogRow[];
+  visited: VisitedRow[];
   unvisited: UnvisitedRow[];
   summary: string[];
 };
@@ -120,13 +137,14 @@ function bump<K>(map: Map<K, number>, key: K, by = 1) {
 
 function describeFilters(f: ReportFilters, allSalesmen: number): string[] {
   const list = (items: string[], all: string) => (items.length ? items.join(", ") : all);
+  const show = shownFields(f.skip);
   return [
     `Period: ${periodText(f)}`,
     `Salesmen: ${f.salesmen.length ? f.salesmen.join(", ") : `All (${allSalesmen})`}`,
-    `Cities: ${list(f.cities, "All")}`,
-    `Areas: ${list(f.areas, "All")}`,
-    `Visit Status: ${list(f.kinds, "All")}`,
-    `Outcome: ${list(f.outcomes, "All")}`,
+    ...(show.city ? [`Cities: ${list(f.cities, "All")}`] : []),
+    ...(show.area ? [`Areas: ${list(f.areas, "All")}`] : []),
+    ...(show.status ? [`Visit Status: ${list(f.kinds, "All")}`] : []),
+    ...(show.outcome ? [`Outcome: ${list(f.outcomes, "All")}`] : []),
   ];
 }
 
@@ -153,40 +171,59 @@ export function buildReport(input: { visits: Visit[]; retailers: Retailer[]; sal
   const success = successSummary(rows);
   const days = new Set(rows.map((v) => appDateKey(v.date)));
 
-  // ---- Shops in scope (for coverage and the not-visited list) ----
+  // ---- Shops in scope, each one either visited or not visited ----
+  // Visited means at least one visit made in the period, by anyone. Visit Status and Outcome
+  // filters do not apply here: a shop is not "unvisited" just because its visit was filtered out.
   const salesmanName = new Map(input.salesmen.map((s) => [s.id, s.name]));
-  const inScope = retailers.filter((r) => {
-    const owner = r.salesmanId ? (salesmanName.get(r.salesmanId) ?? "") : "";
-    if (f.salesmen.length && !f.salesmen.includes(owner)) return false;
-    const city = normalizeCity(r.city) || NO_CITY;
-    if (f.cities.length && !f.cities.includes(city)) return false;
-    const area = r.area.replace(/\s+/g, " ").trim() || NO_AREA;
-    if (f.areas.length && !f.areas.includes(area)) return false;
-    return true;
-  });
-  const visitedIds = new Set(scoped.filter(isVisitMade).map((v) => v.retailerId));
-  const lastMade = new Map<string, string>();
-  input.visits.filter(isVisitMade).forEach((v) => {
+  const inPeriod = (v: Visit) => {
     const day = appDateKey(v.date);
-    if (day > (lastMade.get(v.retailerId) ?? "")) lastMade.set(v.retailerId, day);
+    return (!f.from || day >= f.from) && (!f.to || day <= f.to);
+  };
+  const made = input.visits.filter(isVisitMade).sort((a, b) => a.date.localeCompare(b.date));
+  const periodMade = new Map<string, Visit[]>();
+  made.filter(inPeriod).forEach((v) => periodMade.set(v.retailerId, [...(periodMade.get(v.retailerId) ?? []), v]));
+  /** The last chosen salesman to visit each shop in the period: covers visits to another salesman's shop. */
+  const visitor = new Map(scoped.filter(isVisitMade).sort((a, b) => a.date.localeCompare(b.date)).map((v) => [v.retailerId, v.salesman]));
+  const lastEver = new Map(made.map((v) => [v.retailerId, appDateKey(v.date)]));
+
+  const inScope = retailers.flatMap((r) => {
+    const city = normalizeCity(r.city) || NO_CITY;
+    const area = r.area.replace(/\s+/g, " ").trim() || NO_AREA;
+    if (f.cities.length && !f.cities.includes(city)) return [];
+    if (f.areas.length && !f.areas.includes(area)) return [];
+    let owner = (r.salesmanId && salesmanName.get(r.salesmanId)) || "Unassigned";
+    if (f.salesmen.length && !f.salesmen.includes(owner)) {
+      const by = visitor.get(r.id);
+      if (!by) return [];
+      owner = by;
+    }
+    return [{ id: r.id, shop: r.name, city, area, salesman: owner, visits: periodMade.get(r.id) ?? [] }];
   });
-  const unvisitedShops = inScope.filter((r) => !visitedIds.has(r.id));
-  const unvisited: UnvisitedRow[] = unvisitedShops
-    .map((r) => ({
-      shop: r.name,
-      city: normalizeCity(r.city) || NO_CITY,
-      area: r.area.replace(/\s+/g, " ").trim() || NO_AREA,
-      salesman: (r.salesmanId && salesmanName.get(r.salesmanId)) || "Unassigned",
-      last: lastMade.has(r.id) ? dateText(lastMade.get(r.id) as string) : "Never",
-    }))
-    .sort((a, b) => a.salesman.localeCompare(b.salesman) || a.city.localeCompare(b.city) || a.area.localeCompare(b.area) || a.shop.localeCompare(b.shop));
+  inScope.sort((a, b) => a.salesman.localeCompare(b.salesman) || a.city.localeCompare(b.city) || a.area.localeCompare(b.area) || a.shop.localeCompare(b.shop));
+
+  const visited: VisitedRow[] = inScope
+    .filter((r) => r.visits.length > 0)
+    .map(({ shop, city, area, salesman, visits }) => {
+      const last = visits[visits.length - 1];
+      return { shop, city, area, salesman, visits: visits.length, last: dateText(appDateKey(last.date)), outcome: statusLabel(last.outcome) };
+    });
+  const unvisited: UnvisitedRow[] = inScope
+    .filter((r) => r.visits.length === 0)
+    .map(({ id, shop, city, area, salesman }) => {
+      const last = lastEver.get(id);
+      return { shop, city, area, salesman, last: last ? dateText(last) : "Never" };
+    });
 
   // ---- Per salesman ----
   const perSalesman = new Map<string, Visit[]>();
   rows.forEach((v) => perSalesman.set(v.salesman || "Unknown", [...(perSalesman.get(v.salesman || "Unknown") ?? []), v]));
+  // A salesman with shops but no visit still gets a row.
+  inScope.forEach((r) => perSalesman.set(r.salesman, perSalesman.get(r.salesman) ?? []));
   const salesmen: SalesmanRow[] = Array.from(perSalesman, ([name, list]) => {
     const s = successSummary(list);
     const activeDays = new Set(list.map((v) => appDateKey(v.date))).size;
+    const own = inScope.filter((r) => r.salesman === name);
+    const ownVisited = own.filter((r) => r.visits.length > 0).length;
     return {
       name,
       visits: list.length,
@@ -198,53 +235,35 @@ export function buildReport(input: { visits: Visit[]; retailers: Retailer[]; sal
       satisfactory: s.satisfactory.length,
       complaints: list.filter((v) => visitKind(v) === "Complaint").length,
       recovery: list.filter((v) => visitKind(v) === "Recovery").length,
-      notVisited: list.filter((v) => ["Not Visited", "No Update"].includes(visitKind(v))).length,
+      shopsTotal: own.length,
+      shopsVisited: ownVisited,
+      shopsNotVisited: own.length - ownVisited,
     };
   }).sort((a, b) => b.visits - a.visits || a.name.localeCompare(b.name));
 
   // ---- City and area ----
-  type Bucket = { visits: number; shops: Set<string> };
+  type Bucket = { visits: number; total: number; visited: number };
+  const bucket = (): Bucket => ({ visits: 0, total: 0, visited: 0 });
   const cityMap = new Map<string, { all: Bucket; areas: Map<string, Bucket> }>();
-  rows.forEach((v) => {
-    const city = visitCity(v, shops);
-    const area = visitArea(v, shops);
-    const entry = cityMap.get(city) ?? { all: { visits: 0, shops: new Set<string>() }, areas: new Map<string, Bucket>() };
-    entry.all.visits++;
-    entry.all.shops.add(v.retailerId);
-    const a = entry.areas.get(area) ?? { visits: 0, shops: new Set<string>() };
-    a.visits++;
-    a.shops.add(v.retailerId);
+  const place = (city: string, area: string) => {
+    const entry = cityMap.get(city) ?? { all: bucket(), areas: new Map<string, Bucket>() };
+    const a = entry.areas.get(area) ?? bucket();
     entry.areas.set(area, a);
     cityMap.set(city, entry);
-  });
-  const shopsByCity = new Map<string, number>();
-  const shopsByArea = new Map<string, number>();
-  const idleByCity = new Map<string, number>();
-  const idleByArea = new Map<string, number>();
-  inScope.forEach((r) => {
-    const city = normalizeCity(r.city) || NO_CITY;
-    const key = `${city}|${r.area.replace(/\s+/g, " ").trim() || NO_AREA}`;
-    bump(shopsByCity, city);
-    bump(shopsByArea, key);
-    if (!visitedIds.has(r.id)) {
-      bump(idleByCity, city);
-      bump(idleByArea, key);
-    }
-  });
+    return [entry.all, a];
+  };
+  rows.forEach((v) => place(visitCity(v, shops), visitArea(v, shops)).forEach((b) => b.visits++));
+  inScope.forEach((r) =>
+    place(r.city, r.area).forEach((b) => {
+      b.total++;
+      if (r.visits.length) b.visited++;
+    })
+  );
+  const figures = (area: string, b: Bucket): AreaRow => ({ area, visits: b.visits, shops: b.visited, shopsTotal: b.total, notVisited: b.total - b.visited });
   const cities: CityRow[] = Array.from(cityMap, ([city, entry]) => ({
+    ...figures("", entry.all),
     city,
-    area: "",
-    visits: entry.all.visits,
-    shops: entry.all.shops.size,
-    shopsTotal: Math.max(shopsByCity.get(city) ?? 0, entry.all.shops.size),
-    notVisited: idleByCity.get(city) ?? 0,
-    areas: Array.from(entry.areas, ([area, b]) => ({
-      area,
-      visits: b.visits,
-      shops: b.shops.size,
-      shopsTotal: Math.max(shopsByArea.get(`${city}|${area}`) ?? 0, b.shops.size),
-      notVisited: idleByArea.get(`${city}|${area}`) ?? 0,
-    })).sort((x, y) => y.visits - x.visits || x.area.localeCompare(y.area)),
+    areas: Array.from(entry.areas, ([area, b]) => figures(area, b)).sort((x, y) => y.visits - x.visits || x.area.localeCompare(y.area)),
   })).sort((a, b) => b.visits - a.visits || a.city.localeCompare(b.city));
 
   // ---- Visit log ----
@@ -264,9 +283,9 @@ export function buildReport(input: { visits: Visit[]; retailers: Retailer[]; sal
   const totals = {
     visits: total,
     made: rows.filter(isVisitMade).length,
-    shops: new Set(rows.map((v) => v.retailerId)).size,
-    salesmen: salesmen.length,
-    cities: cities.filter((c) => c.city !== NO_CITY).length,
+    shops: visited.length,
+    salesmen: salesmen.filter((x) => x.visits > 0).length,
+    cities: cities.filter((c) => c.city !== NO_CITY && c.visits > 0).length,
     areas: new Set(rows.map((v) => `${visitCity(v, shops)}|${visitArea(v, shops)}`)).size,
     days: days.size,
     successful: success.successful.length,
@@ -275,13 +294,13 @@ export function buildReport(input: { visits: Visit[]; retailers: Retailer[]; sal
     satisfactionLevel: success.satisfactionLevel,
     complaints: kindCount.get("Complaint") ?? 0,
     recovery: kindCount.get("Recovery") ?? 0,
-    notVisited: (kindCount.get("Not Visited") ?? 0) + (kindCount.get("No Update") ?? 0),
     shopsInScope: inScope.length,
     shopsNotVisited: unvisited.length,
-    coveragePct: pct(inScope.length - unvisited.length, inScope.length),
+    coveragePct: pct(visited.length, inScope.length),
   };
 
   const data: ReportData = {
+    show: shownFields(f.skip),
     period: periodText(f),
     filtersText: describeFilters(f, input.salesmen.length),
     totals,
@@ -290,6 +309,7 @@ export function buildReport(input: { visits: Visit[]; retailers: Retailer[]; sal
     salesmen,
     cities,
     log,
+    visited,
     unvisited,
     summary: [],
   };
@@ -300,44 +320,50 @@ export function buildReport(input: { visits: Visit[]; retailers: Retailer[]; sal
 /** The written summary: plain sentences derived from the numbers, most important first. */
 function writeSummary(d: ReportData, rows: Visit[]): string[] {
   const t = d.totals;
-  if (t.visits === 0) return ["No visits match the chosen period and filters, so there is nothing to summarise."];
+  const show = d.show;
+  if (t.visits === 0)
+    return [
+      "No visits match the chosen period and filters." +
+        (t.shopsInScope ? ` ${plural(t.shopsNotVisited, "shop")} of ${t.shopsInScope} in this selection had no visit in the period.` : ""),
+    ];
   const out: string[] = [];
 
-  const who = d.salesmen.length === 1 ? d.salesmen[0].name : plural(t.salesmen, "salesman", "salesmen");
+  const active = d.salesmen.filter((s) => s.visits > 0);
+  const who = active.length === 1 ? active[0].name : plural(t.salesmen, "salesman", "salesmen");
   out.push(
     `${d.period}: ${plural(t.visits, "visit")} were recorded by ${who}, covering ${plural(t.shops, "shop")}` +
-      `${t.cities ? ` in ${plural(t.cities, "city", "cities")} and ${plural(t.areas, "area")}` : ""}, over ${plural(t.days, "working day")}.`
+      `${t.cities && (show.city || show.area) ? ` in ${[show.city && plural(t.cities, "city", "cities"), show.area && plural(t.areas, "area")].filter(Boolean).join(" and ")}` : ""}, over ${plural(t.days, "working day")}.`
   );
-  out.push(
-    `Success rate is ${t.successRate}% (${t.successful} of ${t.visits} visits Successful) and satisfaction level is ${t.satisfactionLevel}% ` +
-      `(${t.satisfactory} Satisfactory). Both are measured against all visits counted.`
-  );
+  if (show.outcome)
+    out.push(
+      `Success rate is ${t.successRate}% (${t.successful} of ${t.visits} visits Successful) and satisfaction level is ${t.satisfactionLevel}% ` +
+        `(${t.satisfactory} Satisfactory). Both are measured against all visits counted.`
+    );
 
   if (d.salesmen.length > 1) {
     const top = d.salesmen[0];
     out.push(`Most active salesman: ${top.name} with ${plural(top.visits, "visit")} (${pct(top.visits, t.visits)}% of all visits).`);
     const ranked = d.salesmen.filter((s) => s.visits >= 5).sort((a, b) => b.successRate - a.successRate || b.visits - a.visits);
-    if (ranked.length > 1) out.push(`Highest success rate among salesmen with 5 or more visits: ${ranked[0].name} at ${ranked[0].successRate}%; lowest: ${ranked[ranked.length - 1].name} at ${ranked[ranked.length - 1].successRate}%.`);
+    if (show.outcome && ranked.length > 1) out.push(`Highest success rate among salesmen with 5 or more visits: ${ranked[0].name} at ${ranked[0].successRate}%; lowest: ${ranked[ranked.length - 1].name} at ${ranked[ranked.length - 1].successRate}%.`);
   }
 
-  const place = d.cities.filter((c) => c.city !== NO_CITY);
-  if (place.length) {
+  const place = d.cities.filter((c) => c.city !== NO_CITY && c.visits > 0);
+  if (show.city && place.length) {
     const c = place[0];
-    const a = c.areas.filter((x) => x.area !== NO_AREA)[0];
+    const a = show.area ? c.areas.filter((x) => x.area !== NO_AREA)[0] : undefined;
     out.push(`Busiest city: ${c.city} with ${plural(c.visits, "visit")} (${pct(c.visits, t.visits)}%)${a ? `, led by the area ${a.area} with ${a.visits}` : ""}.`);
   }
-  const noCity = d.cities.find((c) => c.city === NO_CITY);
-  if (noCity) out.push(`${plural(noCity.visits, "visit")} have no city marked.`);
+  const noCity = d.cities.find((c) => c.city === NO_CITY && c.visits > 0);
+  if (show.city && noCity) out.push(`${plural(noCity.visits, "visit")} have no city marked.`);
 
   const topKind = d.status[0];
-  if (topKind) {
+  if (show.status && topKind) {
     const top = [...d.status].sort((a, b) => b.count - a.count)[0];
     out.push(`Most common visit purpose: ${top.label} with ${top.count} (${top.pct}%). Complaints: ${t.complaints}. Recovery visits: ${t.recovery}.`);
   }
-  if (t.notVisited) out.push(`${plural(t.notVisited, "entry", "entries")} are marked Not Visited or No Update (${pct(t.notVisited, t.visits)}% of the visits counted).`);
 
   const notMet = d.outcome.find((o) => o.label === "Not Met");
-  if (notMet && notMet.pct >= 20) out.push(`Attention: ${notMet.count} visits (${notMet.pct}%) ended as Not Met. Revisiting those shops may improve results.`);
+  if (show.outcome && notMet && notMet.pct >= 20) out.push(`Attention: ${notMet.count} visits (${notMet.pct}%) ended as Not Met. Revisiting those shops may improve results.`);
 
   if (t.days) {
     const perDay = new Map<string, number>();
@@ -348,9 +374,12 @@ function writeSummary(d: ReportData, rows: Visit[]): string[] {
 
   if (t.shopsInScope) {
     out.push(
-      `Coverage: ${t.shopsInScope - t.shopsNotVisited} of ${plural(t.shopsInScope, "shop")} in this selection were visited (${t.coveragePct}%); ` +
+      `Coverage: ${t.shops} of ${plural(t.shopsInScope, "shop")} in this selection were visited (${t.coveragePct}%); ` +
         `${plural(t.shopsNotVisited, "shop")} had no visit in the period.`
     );
+    const behind = d.salesmen.filter((s) => s.shopsNotVisited > 0).sort((a, b) => b.shopsNotVisited - a.shopsNotVisited);
+    if (behind.length)
+      out.push(`Shops not visited by salesman: ${behind.map((s) => `${s.name} ${s.shopsNotVisited} of ${s.shopsTotal}`).join(", ")}.`);
   }
   const noNotes = rows.filter((v) => !(v.notes || "").trim()).length;
   if (noNotes > t.visits / 2) out.push(`${noNotes} of ${t.visits} visits have no notes. Adding notes makes later reviews easier.`);

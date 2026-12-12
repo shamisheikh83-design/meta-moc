@@ -3,7 +3,7 @@
 import { getData, setData } from "./optivisit-db";
 import type { ReportLogEntry } from "./report-log";
 
-export const VISIT_STATUSES = ["Visited", "Not Visited", "No Update", "Holiday"] as const;
+export const VISIT_STATUSES = ["Visited", "Holiday"] as const;
 export type VisitStatus = (typeof VISIT_STATUSES)[number];
 
 export const OUTCOMES = [
