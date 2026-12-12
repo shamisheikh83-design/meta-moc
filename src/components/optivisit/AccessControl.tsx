@@ -58,7 +58,7 @@ import {
   type Role,
 } from "@/lib/optivisit-access";
 import { formatAppDateTime } from "@/lib/app-time";
-import { LIVE_SYNC_EVENT, liveSyncOffUsers, setLiveSyncOffUsers, SYNC_DOTS } from "@/lib/live-sync";
+import { LIVE_SYNC_EVENT, liveSyncOffUsers, setLiveSyncOffUsers, SYNC_DOTS, type SyncState } from "@/lib/live-sync";
 import { SYNC_EVENT } from "@/lib/optivisit-sync";
 import { OUTCOMES, setSessionUser, store, type Salesman, type Visibility } from "@/lib/optivisit-store";
 import { statusLabel, VISIT_KINDS } from "@/lib/report-counts";
@@ -479,6 +479,18 @@ function RecordsAccessDialog({ user, byOwner, onChanged }: { user: AppUser; byOw
 }
 
 /* --------------- live sync --------------- */
+/** On, off or mixed, each with its own colour so the legend table reads at a glance. */
+const BADGE: Record<SyncState, string> = {
+  On: "bg-green-600 text-white",
+  Off: "bg-red-600 text-white",
+  "All off": "bg-red-600 text-white",
+  "Some off": "border border-amber-600 bg-amber-100 text-amber-900",
+  Any: "border bg-background text-muted-foreground",
+};
+const SyncBadge = ({ state }: { state: SyncState }) => (
+  <span className={`inline-block whitespace-nowrap rounded-full px-2 py-0.5 text-[0.625rem] font-semibold ${BADGE[state]}`}>{state}</span>
+);
+
 /** Switch Live Sync off for chosen users, so their devices work offline, or back on for everyone. */
 function LiveSyncControl({ users, currentUser }: { users: AppUser[]; currentUser: AppUser }) {
   const [, redraw] = useState(0);
@@ -568,18 +580,37 @@ function LiveSyncControl({ users, currentUser }: { users: AppUser[]; currentUser
       </Dialog>
 
       <Dialog open={legend} onOpenChange={setLegend}>
-        <DialogContent className="w-[calc(100%-1rem)] max-w-sm rounded-xl p-4 sm:p-6">
+        <DialogContent className="max-h-[calc(100dvh-1rem)] w-[calc(100%-1rem)] max-w-lg overflow-y-auto rounded-xl p-3 sm:p-6">
           <DialogHeader>
             <DialogTitle>Dot colours beside your name</DialogTitle>
           </DialogHeader>
-          <ul className="space-y-3">
-            {Object.values(SYNC_DOTS).map((d) => (
-              <li key={d.label} className="flex items-start gap-3 text-sm">
-                <span aria-hidden style={d.style} className={`mt-0.5 h-4 w-4 shrink-0 rounded-full ring-1 ring-border ${d.className}`} />
-                <span>{d.meaning}</span>
-              </li>
-            ))}
-          </ul>
+          <div className="overflow-hidden rounded-xl border">
+            <table className="w-full text-left text-xs">
+              <thead>
+                <tr className="border-b bg-muted text-[0.6875rem]">
+                  <th className="px-2 py-2 font-semibold">Dot</th>
+                  <th className="px-1 py-2 text-center font-semibold">You</th>
+                  <th className="px-1 py-2 text-center font-semibold">Other users</th>
+                  <th className="px-2 py-2 font-semibold">Reason</th>
+                </tr>
+              </thead>
+              <tbody>
+                {Object.values(SYNC_DOTS).map((d) => (
+                  <tr key={d.name} className={`border-b last:border-0 ${d.tint}`}>
+                    <th scope="row" className="px-2 py-2 align-middle font-medium">
+                      <span className="flex flex-col items-center gap-1 text-center">
+                        <span aria-hidden style={d.style} className={`h-5 w-5 rounded-full ring-1 ring-border ${d.className}`} />
+                        <span className="text-[0.625rem] leading-tight">{d.name}</span>
+                      </span>
+                    </th>
+                    <td className="px-1 py-2 text-center"><SyncBadge state={d.you} /></td>
+                    <td className="px-1 py-2 text-center"><SyncBadge state={d.others} /></td>
+                    <td className="px-2 py-2 leading-snug">{d.reason}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
           <DialogFooter><Button className="w-full" onClick={() => setLegend(false)}>OK</Button></DialogFooter>
         </DialogContent>
       </Dialog>

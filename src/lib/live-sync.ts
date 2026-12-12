@@ -34,17 +34,70 @@ export function isDeviceSyncOff() {
 
 export type SyncDot = "online" | "offline" | "all-off" | "some-off" | "me-off";
 
-export const SYNC_DOTS: Record<SyncDot, { label: string; meaning: string; className: string; style?: { backgroundImage: string } }> = {
-  online: { label: "Online", meaning: "Green: Live Sync is on for everyone and this device has internet.", className: "bg-green-500" },
-  offline: { label: "No internet data", meaning: "Red: this device has no internet. Work is saved here and uploads later.", className: "bg-red-500" },
-  "all-off": { label: "Live Sync is off for all users", meaning: "Yellow: Live Sync is off for all users, including you.", className: "bg-yellow-400" },
+/** Whether someone is on Live Sync, as shown in the legend table. */
+export type SyncState = "On" | "Off" | "Some off" | "All off" | "Any";
+
+type DotInfo = {
+  label: string;
+  className: string;
+  style?: { backgroundImage: string };
+  /** For the legend table: the colour's name, who is on or off, why, and the row's tint. */
+  name: string;
+  you: SyncState;
+  others: SyncState;
+  reason: string;
+  tint: string;
+};
+
+const STRIPES = "repeating-linear-gradient(45deg, #16a34a 0 2px, #ffffff 2px 3.5px)";
+
+export const SYNC_DOTS: Record<SyncDot, DotInfo> = {
+  online: {
+    label: "Online",
+    className: "bg-green-500",
+    name: "Green",
+    you: "On",
+    others: "On",
+    reason: "Everything syncs live and the internet is working.",
+    tint: "bg-green-50 dark:bg-green-950/40",
+  },
   "some-off": {
     label: "Live Sync is on for you, off for some users",
-    meaning: "Lined green: you are on Live Sync, but it is off for one or more other users.",
     className: "bg-white",
-    style: { backgroundImage: "repeating-linear-gradient(45deg, #16a34a 0 2px, #ffffff 2px 3.5px)" },
+    style: { backgroundImage: STRIPES },
+    name: "Lined green",
+    you: "On",
+    others: "Some off",
+    reason: "You sync; one or more other users are working offline.",
+    tint: "bg-[repeating-linear-gradient(45deg,rgba(22,163,74,0.14)_0_4px,transparent_4px_9px)]",
   },
-  "me-off": { label: "Live Sync is off for you", meaning: "Blue: Live Sync is off for you, but on for one or more other users.", className: "bg-blue-500" },
+  "me-off": {
+    label: "Live Sync is off for you",
+    className: "bg-blue-500",
+    name: "Blue",
+    you: "Off",
+    others: "On",
+    reason: "Switched off for you: your work stays on this device until it is on again.",
+    tint: "bg-blue-50 dark:bg-blue-950/40",
+  },
+  "all-off": {
+    label: "Live Sync is off for all users",
+    className: "bg-yellow-400",
+    name: "Yellow",
+    you: "Off",
+    others: "All off",
+    reason: "Switched off for every user, you included.",
+    tint: "bg-yellow-50 dark:bg-yellow-950/40",
+  },
+  offline: {
+    label: "No internet data",
+    className: "bg-red-500",
+    name: "Red",
+    you: "On",
+    others: "Any",
+    reason: "No internet on this device: work is saved here and uploads later.",
+    tint: "bg-red-50 dark:bg-red-950/40",
+  },
 };
 
 /** The colour of the dot beside the user's name. `working` is whether the internet answers. */

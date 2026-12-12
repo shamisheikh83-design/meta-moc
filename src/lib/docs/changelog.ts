@@ -17,13 +17,14 @@ const Fixed = (area: string, text: string): Change => ({ type: "Fixed", area, te
 export const RELEASES: Release[] = [
   {
     date: "2026-12-13",
-    title: "Reports & Analytics, Logout for Super Users and City wise Summary",
+    title: "Reports & Analytics, Live Sync, Logout for Super Users and City wise Summary",
     changes: [
       New("Reports", "Reports & Analytics tab for Super Users and Admins: period, salesmen, city, area, Visit Status and Outcome filters with live figures and a written summary."),
       New("Reports", "PDF reports with a popup to choose parts (summary, salesman performance, city and area, visit log), elements, colour scheme and page layout."),
       New("Reports", "Every PDF report gets a number (RPT-year/month-user code-running number), used as the file name and printed on the cover and each footer; Report history lists them with Make again."),
       Improved("Access", "All Login Records switches are in one Login Records button beside each user, instead of being split between Access and a separate button."),
       Improved("Settings", "With view-only access off, a user sees no User Management section instead of a message."),
+      Improved("Access", "The Live Sync dot colour information is a colour-coded table: dot, you, other users and reason."),
       New("Access", "Live Sync switch in User Management: Super Users turn syncing off for chosen users, who keep working offline. On for everyone by default."),
       New("Access", "The dot beside your name also shows the Live Sync state (yellow, lined green, blue), with an i button explaining the colours."),
       Improved("Storage", "App data saved on a device may now grow to 500 MB (was 50 MB)."),

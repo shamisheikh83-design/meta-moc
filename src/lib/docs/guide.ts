@@ -88,7 +88,7 @@ export const guide: DocData = {
       "Install the app from the browser menu with \"Add to Home screen\" or \"Install app\".",
       "Open the app once with internet on each device. After that it can open without internet.",
       "Without internet you can keep recording. Changes upload when you are back online.",
-      "The dot beside your name shows your connection: green is online, red is without data. With Live Sync off for some users: yellow is off for all, lined green is on for you but off for some, blue is off for you.",
+      "The dot beside your name shows your connection: green is online, red is without data. With Live Sync off for some users: yellow is off for all, lined green is on for you but off for some, blue is off for you. The i button beside Live Sync shows this as a table.",
       "Super Users: User Management, Live Sync turns syncing off for chosen users, who keep working offline until it is on again.",
       "All dates and times are Pakistan time (PKT).",
     ]),
