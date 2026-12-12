@@ -28,7 +28,7 @@ export const guide: DocData = {
       "Success rate = Successful outcomes, out of all visits in the selected salesmen and date range. Satisfaction level = Satisfactory outcomes, out of the same visits. The two are counted separately.",
       "Adjust View chooses cards, their order, salesmen, the report period and chart style.",
       "The coloured box above Reports always shows which period and salesmen are counted.",
-      "Visit Status, Outcome and City wise Analysis count that period and those salesmen. Tap a tile or city to see the visits behind its count. City wise Analysis shows only cities marked on those visits, with a collapsible Summary at its bottom.",
+      "Visit Status, Outcome and City wise Analysis count that period and those salesmen. Tap a tile or city to see the visits behind its count. City wise Analysis shows only cities marked on those visits, with a Summary at its bottom that stays closed until you tap it.",
       "All cards follow the same period and salesmen, remembered for you after signing out. Recent visits lists the last days of that period; Select Salesmen narrows it further.",
       "Visit Status counts visits by the Purpose chosen in New Visit; Other Reasons includes time-off entries.",
       "Each bar in Visit Status and Outcome is its count out of all visits counted, so a full bar means every visit. Bars update at once when the period or salesmen change.",

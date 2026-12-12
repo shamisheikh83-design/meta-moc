@@ -168,7 +168,7 @@ export function manual(): DocData {
             "Outcome splits the visits by what came of them, each as a percentage of all visits counted, and its bar is drawn on the same basis. Successful and Satisfactory are separate outcomes.",
             "Tap any Visit Status tile, Outcome tile or city to see the visits behind its count: shop, city and area, date, salesman, visit type and outcome. The list follows the period and salesmen counted.",
             "City wise Analysis lists only the cities marked on the visits of the chosen period and salesmen, so each user sees their own cities. For each it shows shops visited once, visited more than once, and not visited.",
-            "Summary (collapsible, at the bottom of City wise Analysis) splits the visits into Assigned Cities, No City Marked and Unassigned Shops (the shop is no longer in the list), and the retailers into Assigned Cities and No City Marked.",
+            "Summary (collapsible and closed until you tap it, at the bottom of City wise Analysis) splits the visits into Assigned Cities, No City Marked and Unassigned Shops (the shop is no longer in the list), and the retailers into Assigned Cities and No City Marked.",
             "Export CSV saves the visits to a spreadsheet file: choose the dates and the columns.",
           ],
         },

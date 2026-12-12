@@ -2365,7 +2365,7 @@ function CitySummary({
   duplicateShops: number;
   missingShopTotal: number;
 }) {
-  const [open, setOpen] = useState(true);
+  const [open, setOpen] = useState(false);
   return (
     <div className="mt-3 overflow-hidden rounded-xl border bg-muted/30">
       <button
