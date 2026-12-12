@@ -31,6 +31,7 @@ export const guide: DocData = {
       "Visit Status, Outcome and City wise Analysis count that period and those salesmen. Tap a tile or city to see the visits behind its count. City wise Analysis shows only cities marked on those visits, with a collapsible Summary at its bottom.",
       "All cards follow the same period and salesmen, remembered for you after signing out. Recent visits lists the last days of that period; Select Salesmen narrows it further.",
       "Visit Status counts visits by the Purpose chosen in New Visit; Other Reasons includes time-off entries.",
+      "Each bar in Visit Status and Outcome is its count out of all visits counted, so a full bar means every visit. Bars update at once when the period or salesmen change.",
     ]),
     topic("Visits tab", [
       "Choose Today, This week, This month, All time or Custom. Your choice stays until you change it.",
@@ -71,6 +72,7 @@ export const guide: DocData = {
       "Open the tab and unlock it with your PIN. It locks again when you leave.",
       "Pick From and To dates, or a salesman or user, to see logins, times and total duration.",
       "A new login is a PIN sign-in, or coming back after more than 15 minutes. Duration is the time the app was open on screen.",
+      "The owner account decides, per Super User, whether the tab is on and whether the owner account's own records are visible.",
     ]),
     topic("Offline use and installing", [
       "Install the app from the browser menu with \"Add to Home screen\" or \"Install app\".",

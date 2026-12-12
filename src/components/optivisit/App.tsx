@@ -2808,7 +2808,8 @@ function SegmentViews({
   const [active, setActive] = useState<string | null>(null);
   const total = wholeTotal ?? segments.reduce((n, s) => n + s.count, 0);
   const pct = (n: number) => (total ? Math.round((n / total) * 100) : 0);
-  const max = Math.max(1, ...segments.map((s) => s.count));
+  // A bar is its count out of all visits counted, so a full bar means every visit; a part with visits never vanishes.
+  const barWidth = (n: number) => (total && n > 0 ? Math.max(1.5, Math.min(100, (n / total) * 100)) : 0);
   const hover = (key: string | null) => ({ onPointerEnter: () => setActive(key), onPointerLeave: () => setActive(null) });
   const dim = (key: string) => (active !== null && active !== key ? "opacity-40" : "");
 
@@ -2852,11 +2853,11 @@ function SegmentViews({
               <span className="min-w-0 truncate">{s.label ?? s.key}</span>
               <span className="shrink-0">
                 <b className="font-semibold tabular-nums">{s.count}</b>{" "}
-                <span className="text-muted-foreground tabular-nums">{pct(s.count)}%</span>
+                <span className="text-muted-foreground tabular-nums">of {total} · {pct(s.count)}%</span>
               </span>
             </div>
             <div className="h-1.5 rounded-full bg-muted overflow-hidden">
-              <div className={`h-full rounded-full ${s.bg}`} style={{ width: `${(s.count / max) * 100}%`, opacity: view.opacity / 100 }} />
+              <div className={`h-full rounded-full ${s.bg}`} style={{ width: `${barWidth(s.count)}%`, opacity: view.opacity / 100 }} />
             </div>
           </button>
         </li>

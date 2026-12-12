@@ -16,6 +16,16 @@ const Fixed = (area: string, text: string): Change => ({ type: "Fixed", area, te
 
 export const RELEASES: Release[] = [
   {
+    date: "2026-12-12",
+    title: "Login Records access and accurate report bars",
+    changes: [
+      Fixed("Home", "Visit Status and Outcome bars are now measured against all visits counted, not against the largest part, and update when the period or salesmen change."),
+      Improved("Home", "Each bar shows its count out of the total beside its percentage."),
+      New("Access", "The owner account can switch the Login Records tab on or off for the other Super User."),
+      New("Access", "The owner account decides whether the other Super User may see the owner account's own login records."),
+    ],
+  },
+  {
     date: "2026-12-11",
     title: "Shop change flags, area search and Build & Version",
     changes: [

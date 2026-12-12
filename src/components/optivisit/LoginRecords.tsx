@@ -10,7 +10,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { addDaysToDateKey, appDateKey, formatAppDate, formatAppTime } from "@/lib/app-time";
 import { fetchLoginRecords } from "@/lib/login-records";
 import { canSeeRecord, formatDuration, loginState, totalsByUser, type LoginRecord, type LoginState } from "@/lib/login-log";
-import { accessStore, matchSuperUserPin, scopedSalesmanIds, verifyPin, type AppUser } from "@/lib/optivisit-access";
+import { accessStore, matchSuperUserPin, ownerUserId, scopedSalesmanIds, verifyPin, type AppUser } from "@/lib/optivisit-access";
 import { store, type Salesman } from "@/lib/optivisit-store";
 
 const ALL = "__all";
@@ -152,8 +152,13 @@ function Records({
   const users = accessStore.getUsers();
   const me = currentUser?.id ?? "owner";
   const seesAll = !currentUser || currentUser.role === "Super Admin";
+  // The first Super User's own records stay hidden from the other Super User unless allowed.
+  const ownerId = ownerUserId(users);
+  const hideOwner = !!currentUser && seesAll && currentUser.id !== ownerId && !currentUser.seeOwnerRecords;
   const mySalesmen = scopedSalesmanIds(currentUser) ?? [];
-  const allowedRecords = (data?.records ?? []).filter((r) => seesAll || canSeeRecord(r, me, mySalesmen));
+  const allowedRecords = (data?.records ?? []).filter(
+    (r) => !(hideOwner && r.userId === ownerId) && (seesAll || canSeeRecord(r, me, mySalesmen))
+  );
 
   const salesmanList = salesmen
     .filter((s) => seesAll || mySalesmen.includes(s.id))
@@ -169,6 +174,7 @@ function Records({
     if (!names.has(r.userId)) names.set(r.userId, r.userId === "owner" ? r.name : `${r.name} (removed)`);
   });
   const userChoices = Array.from(names, ([id, name]) => ({ id, name }))
+    .filter((u) => !(hideOwner && u.id === ownerId))
     .filter((u) => seesAll || u.id === me || allowedRecords.some((r) => r.userId === u.id))
     .sort((a, b) => a.name.localeCompare(b.name));
 

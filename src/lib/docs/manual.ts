@@ -164,8 +164,8 @@ export function manual(): DocData {
         {
           list: [
             "The coloured box shows the period and salesmen counted. Change, Include up to today and Show all salesmen adjust them.",
-            `Visit Status splits entries by the Purpose chosen in New Visit (${VISIT_PURPOSES.map(statusLabel).join(", ")}; Other Reasons also holds time-off entries), plus Not Visited, No Update and, where a visit has none, No Purpose. A Super User can hide parts of Visit Status and Outcome, for everyone or chosen users, with Statuses Visibility in User Management. Each entry is counted once. A tile appears only when its part has at least one visit; the bars beside it list every part, including those at 0.`,
-            "Outcome splits the visits by what came of them, each as a percentage of all visits counted. Successful and Satisfactory are separate outcomes.",
+            `Visit Status splits entries by the Purpose chosen in New Visit (${VISIT_PURPOSES.map(statusLabel).join(", ")}; Other Reasons also holds time-off entries), plus Not Visited, No Update and, where a visit has none, No Purpose. A Super User can hide parts of Visit Status and Outcome, for everyone or chosen users, with Statuses Visibility in User Management. Each entry is counted once. A tile appears only when its part has at least one visit; the bars beside it list every part, including those at 0. Each bar shows its count out of all visits counted (a full bar means every visit), and the figures update at once when the period or salesmen change.`,
+            "Outcome splits the visits by what came of them, each as a percentage of all visits counted, and its bar is drawn on the same basis. Successful and Satisfactory are separate outcomes.",
             "Tap any Visit Status tile, Outcome tile or city to see the visits behind its count: shop, city and area, date, salesman, visit type and outcome. The list follows the period and salesmen counted.",
             "City wise Analysis lists only the cities marked on the visits of the chosen period and salesmen, so each user sees their own cities. For each it shows shops visited once, visited more than once, and not visited.",
             "Summary (collapsible, at the bottom of City wise Analysis) splits the visits into Assigned Cities, No City Marked and Unassigned Shops (the shop is no longer in the list), and the retailers into Assigned Cities and No City Marked.",
@@ -302,12 +302,12 @@ export function manual(): DocData {
         "12. Login Records",
         {
           list: [
-            "The tab is off for everyone except Super Users until a Super User allows it.",
+            "The tab is off for everyone except Super Users until a Super User allows it. The owner account (the first Super User) can also switch the tab off for the other Super User, and decides whether that user may see the owner account's own login records. Both start as: tab on, owner records hidden.",
             "Unlock with your own PIN. It locks again when you leave. After several wrong PINs it waits 30 seconds.",
             "Choose From and To dates, a salesman or a user. You get logins, total duration, a summary by user and each login.",
             "A new login is a PIN sign-in, or coming back after more than 15 minutes away. Duration is the time the app was open on screen.",
             "Status shows Active now, Signed out, or Closed without sign-out.",
-            "Super Users see everyone. Others see their own logins and those of salesmen linked to them; moving a salesman moves that history.",
+            "Super Users see everyone, except that the owner account's own records are hidden from the other Super User unless allowed. Others see their own logins and those of salesmen linked to them; moving a salesman moves that history.",
           ],
         },
       ),
@@ -333,6 +333,7 @@ export function manual(): DocData {
             "Add user: name, User ID, email (optional), level, 4-digit PIN and, for Agent, Member or Guest, the linked salesmen.",
             "Access: tick or untick each tab, section and action. Salesmen: choose whose data the user sees.",
             "Documents & Version, beside each other user (shown only to the first Super User): switches for each document and for Build & Version. They are off for everyone, the other Super User included, until switched on.",
+            "Login Records, beside the other Super User (shown only to the owner account): switch the Login Records tab on or off for that user, and choose whether the owner account's own login records are visible to them.",
             "Sort users by role, A to Z, or your own manual order.",
             "Statuses Visibility, beside the sort list (Super Users only): untick any Visit Status part, Outcome or Dashboard Card to hide it on Home, then choose Apply For Me (only you), Apply to Selection (tick the users; you are always included) or Apply for all users (replaces any individual choices). A choice made for a user comes before the one for all users. It reaches other devices through sync. No visits are removed and totals and percentages do not change; Home notes how many visits are in hidden statuses.",
             "Custom profiles opens a wide window: profile details across the top and the permission groups in columns.",

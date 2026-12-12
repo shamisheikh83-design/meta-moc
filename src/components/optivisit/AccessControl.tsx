@@ -8,7 +8,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Switch } from "@/components/ui/switch";
-import { ShieldCheck, Trash2, UserPlus, LogOut, KeyRound, Pencil, ArrowRightLeft, Download, ArrowLeft, AlertTriangle, Mail, Lock, Layers, Plus, Copy, ChevronUp, ChevronDown } from "lucide-react";
+import { ShieldCheck, Trash2, UserPlus, LogOut, KeyRound, Pencil, ArrowRightLeft, Download, ArrowLeft, AlertTriangle, Mail, Lock, Layers, Plus, Copy, ChevronUp, ChevronDown, History } from "lucide-react";
 import { toast } from "sonner";
 import {
   ROLES,
@@ -21,6 +21,7 @@ import {
   isOwnerOnly,
   ownerUserId,
   setOwnerGrants,
+  setRecordsAccess,
   superAdmins,
   createUser,
   changeRole,
@@ -400,6 +401,61 @@ function OwnerAccessDialog({ user, onChanged }: { user: AppUser; onChanged: () =
   );
 }
 
+/** The first Super User's Login Records switches for another Super User. */
+function RecordsAccessDialog({ user, onChanged }: { user: AppUser; onChanged: () => void }) {
+  const [open, setOpen] = useState(false);
+  const [tab, setTab] = useState(true);
+  const [owner, setOwner] = useState(false);
+
+  const openChange = (next: boolean) => {
+    if (next) {
+      setTab(!user.recordsOff);
+      setOwner(!!user.seeOwnerRecords);
+    }
+    setOpen(next);
+  };
+
+  const save = () => {
+    setRecordsAccess(user.id, { tab, owner });
+    toast.success(`Login Records access updated for ${user.name}`);
+    setOpen(false);
+    onChanged();
+  };
+
+  return (
+    <Dialog open={open} onOpenChange={openChange}>
+      <DialogTrigger asChild>
+        <Button size="sm" variant="outline" className="h-8 text-xs">
+          <History className="mr-1 h-3.5 w-3.5" /> Login Records
+        </Button>
+      </DialogTrigger>
+      <DialogContent className="max-h-[calc(100dvh-1rem)] w-[calc(100%-1rem)] max-w-md overflow-y-auto rounded-xl p-4 sm:p-6">
+        <DialogHeader>
+          <DialogTitle>Login Records · {user.name}</DialogTitle>
+        </DialogHeader>
+        <p className="text-xs text-muted-foreground">Only you can change these.</p>
+        <div className="divide-y rounded-xl border">
+          <label className="flex cursor-pointer items-center justify-between gap-3 px-3 py-2 text-sm">
+            <span>
+              Login Records tab
+              <span className="block text-[0.6875rem] text-muted-foreground">Off hides the tab for this Super User.</span>
+            </span>
+            <Switch checked={tab} onCheckedChange={(v) => { setTab(v); if (!v) setOwner(false); }} />
+          </label>
+          <label className="flex cursor-pointer items-center justify-between gap-3 px-3 py-2 text-sm">
+            <span>
+              Show my login records
+              <span className="block text-[0.6875rem] text-muted-foreground">Lets this Super User see the owner account's own logins.</span>
+            </span>
+            <Switch checked={owner} disabled={!tab} onCheckedChange={setOwner} />
+          </label>
+        </div>
+        <DialogFooter><Button className="w-full" onClick={save}>Save</Button></DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
 /* --------------- statuses visibility --------------- */
 /** Which Visit Status parts, outcomes and cards the Dashboard shows: for all users, for me, or for chosen users. */
 function StatusVisibilityDialog({ users, currentUser }: { users: AppUser[]; currentUser: AppUser }) {
@@ -642,6 +698,7 @@ function SuperUserPanel({
                 {u.role !== "Super Admin" && <LogoutDialog users={[u]} onChanged={onChanged} />}
                 <PermissionsDialog user={u} onChanged={onChanged} />
                 {currentUser.id === ownerUserId(users) && u.id !== currentUser.id && <OwnerAccessDialog user={u} onChanged={onChanged} />}
+                {currentUser.id === ownerUserId(users) && u.id !== currentUser.id && u.role === "Super Admin" && <RecordsAccessDialog user={u} onChanged={onChanged} />}
                 {isScopedRole(u.role) && <SalesmenDialog user={u} onChanged={onChanged} />}
                 <EditUserDialog user={u} onChanged={onChanged} />
                 <TransferDataDialog user={u} users={users} onChanged={onChanged} />

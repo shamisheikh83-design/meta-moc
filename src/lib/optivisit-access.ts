@@ -188,6 +188,10 @@ export type AppUser = {
   logoutAt?: string;
   /** Documents and Build & Version switches turned on for this user by the first Super User. */
   ownerGrants?: string[];
+  /** Another Super User: the first Super User has switched the Login Records tab off for them. */
+  recordsOff?: boolean;
+  /** Another Super User: the first Super User lets them see the first Super User's own login records. */
+  seeOwnerRecords?: boolean;
   /** Custom access level profile this user follows. Cleared when their access is edited by hand. */
   profileId?: string;
   createdAt: string;
@@ -328,6 +332,13 @@ export function ownerUserId(users: AppUser[] = accessStore.getUsers()): string |
   return superAdmins(users).sort((a, b) => a.createdAt.localeCompare(b.createdAt))[0]?.id;
 }
 
+/** The first Super User's two Login Records switches for another Super User. */
+export function setRecordsAccess(userId: string, access: { tab: boolean; owner: boolean }) {
+  accessStore.setUsers(
+    accessStore.getUsers().map((u) => (u.id === userId ? { ...u, recordsOff: !access.tab, seeOwnerRecords: access.owner } : u))
+  );
+}
+
 export function setOwnerGrants(userId: string, grants: string[]) {
   accessStore.setUsers(accessStore.getUsers().map((u) => (u.id === userId ? { ...u, ownerGrants: grants.filter(isOwnerOnly) } : u)));
 }
@@ -338,7 +349,8 @@ export function effectivePermissions(user: AppUser | null): string[] {
   if (user.id === ownerUserId()) return allPermissionIds();
   // Accounts saved earlier may still list switches that have since been removed.
   const known = new Set(allPermissionIds());
-  const own = user.role === "Super Admin" ? allPermissionIds() : user.permissions.filter((p) => known.has(p));
+  let own = user.role === "Super Admin" ? allPermissionIds() : user.permissions.filter((p) => known.has(p));
+  if (user.role === "Super Admin" && user.recordsOff) own = own.filter((p) => !p.startsWith("records."));
   return [...own.filter((p) => !isOwnerOnly(p)), ...(user.ownerGrants ?? []).filter((p) => known.has(p) && isOwnerOnly(p))];
 }
 
