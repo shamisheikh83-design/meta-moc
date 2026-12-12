@@ -645,7 +645,7 @@ function SuperUserPanel({
             Signs every other account out once, so they sign in again on the latest version. You stay signed in.
           </p>
         </div>
-        <LogoutDialog users={users.filter((u) => u.id !== currentUser.id)} all onChanged={onChanged} />
+        <LogoutDialog users={users.filter((u) => u.id !== currentUser.id && u.id !== ownerUserId(users))} all onChanged={onChanged} />
       </div>
 
       <div className="space-y-2">
@@ -695,7 +695,7 @@ function SuperUserPanel({
                   </>
                 )}
                 {u.pinResetRequestedAt && <PinResetRequestDialog user={u} onChanged={onChanged} />}
-                {u.role !== "Super Admin" && <LogoutDialog users={[u]} onChanged={onChanged} />}
+                {u.id !== ownerUserId(users) && u.id !== currentUser.id && <LogoutDialog users={[u]} onChanged={onChanged} />}
                 <PermissionsDialog user={u} onChanged={onChanged} />
                 {currentUser.id === ownerUserId(users) && u.id !== currentUser.id && <OwnerAccessDialog user={u} onChanged={onChanged} />}
                 {currentUser.id === ownerUserId(users) && u.id !== currentUser.id && u.role === "Super Admin" && <RecordsAccessDialog user={u} onChanged={onChanged} />}

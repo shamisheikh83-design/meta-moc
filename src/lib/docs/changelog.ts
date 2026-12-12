@@ -17,8 +17,9 @@ const Fixed = (area: string, text: string): Change => ({ type: "Fixed", area, te
 export const RELEASES: Release[] = [
   {
     date: "2026-12-13",
-    title: "City wise Summary starts closed",
+    title: "City wise Summary starts closed and Logout for Super Users",
     changes: [
+      New("Access", "Logout is available beside the other Super User, and Logout all now signs that account out too. The owner account is never signed out by another user."),
       Improved("Home", "The Summary under City wise Analysis is closed until you tap it."),
     ],
   },

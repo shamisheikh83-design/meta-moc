@@ -17,6 +17,7 @@ export const troubleshooting: DocData = {
       ["\"That User ID or PIN is not correct\"", "The User ID or email, and the 4 digits.", "Try again, or tap \"Forgot your PIN?\"."],
       ["The app returned to the sign-in screen", "You signed out, tapped Lock app, a Super User logged you out, your account was removed, or the sign-in time ran out.", "Sign in again. Tick \"Keep me logged in\" on your own phone to stay signed in longer."],
       ["Logout sent to a user has not happened", "That device needs internet and the latest version of the app.", "Open the app on that device with internet. Older versions: publish and update first, then send Logout again."],
+      ["There is no Logout button beside the owner account", "The owner account cannot be signed out by another user, and Logout all skips it.", "Sign out from the owner account's own device."],
       ["Login Records says to wait 30 seconds", "Too many wrong PINs were typed.", "Wait 30 seconds, then enter your own PIN."],
     ]),
     area("Menus, tabs and screen", [
