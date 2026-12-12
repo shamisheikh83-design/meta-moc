@@ -16,6 +16,7 @@ import { THEME_PALETTE, THEME_PRESETS, NO_FILL, getTheme, setTheme, applyTheme, 
 import { Switch } from "@/components/ui/switch";
 import { APP_FONTS, APP_VIEWS, DISPLAY_EVENT, MENU_SIZES, TEXT_SIZES, applyDisplay, defaultDisplay, getDisplay, panelShowsNames, setDisplay, type DisplayPrefs } from "@/lib/optivisit-display";
 import { startPresence } from "@/lib/optivisit-presence";
+import { checkLiveSync } from "@/lib/optivisit-sync";
 import { closeTopOverlay, guardBackButton } from "@/lib/optivisit-back";
 import { eraseData } from "@/lib/optivisit-db";
 import { checkLoginUser, startLoginTracking } from "@/lib/login-records";
@@ -23,7 +24,7 @@ import { checkLoginUser, startLoginTracking } from "@/lib/login-records";
 import { FileBarChart, LayoutDashboard, ClipboardList, BarChart3, Store, Settings as SettingsIcon, Plus, Trash2, LogOut, MapPin, Phone, User, Users, Calendar as CalendarIcon, Check, X, Pencil, Upload, ChevronDown, Search, ArrowUpDown, TrendingUp, TrendingDown, Minus, Target, Lock, AlertTriangle, Clock, AlertCircle, RotateCcw, Package, ChevronsUpDown, Building2, ThumbsUp, Repeat2, CalendarDays, Download, Sparkles, ListChecks, SlidersHorizontal, ArrowLeftRight, ALargeSmall, ChevronRight, History } from "lucide-react";
 import { toast } from "sonner";
 import { AlertDialog, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
-import { AccessControl } from "./AccessControl";
+import { AccessControl, hasNoAccessView } from "./AccessControl";
 import { OnlineUsers } from "./OnlineUsers";
 import { useOnSync } from "./useOnSync";
 import { SystemMonitor } from "./SystemMonitor";
@@ -135,6 +136,7 @@ export function OptiVisitApp({ onLock, onLoggedOut }: { onLock: () => void; onLo
   // Login Records: note who is using the app and for how long.
   useEffect(() => startLoginTracking(), []);
   useEffect(() => checkLoginUser(), [accessVersion]);
+  useEffect(() => checkLiveSync(), [accessVersion]);
 
   // Everyone signed in is announced, whether or not they may see the list themselves.
   useEffect(() => {
@@ -5765,9 +5767,11 @@ function SettingsPanel({
     <div className="space-y-4 pt-2">
       <h2 className="text-lg font-semibold">Settings</h2>
 
-      <section className="bg-card border rounded-2xl p-4">
-        <AccessControl currentUser={currentUser} onChanged={onAccessChanged} />
-      </section>
+      {!hasNoAccessView(currentUser) && (
+        <section className="bg-card border rounded-2xl p-4">
+          <AccessControl currentUser={currentUser} onChanged={onAccessChanged} />
+        </section>
+      )}
 
       {currentUser?.role === "Super Admin" && <SystemMonitor />}
 

@@ -6,6 +6,7 @@ import { useCallback, useEffect, useState } from "react";
 import { Activity, ChevronDown, RefreshCw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { supabase } from "@/integrations/supabase/client";
+import { isDeviceSyncOff } from "@/lib/live-sync";
 import { isSyncOnline, pendingUploads } from "@/lib/optivisit-sync";
 import { dataUsage } from "@/lib/optivisit-db";
 import { getPresenceCount } from "@/lib/optivisit-presence";
@@ -88,7 +89,7 @@ async function readLive(): Promise<Live> {
     hostMs,
     dbMs,
     lastChange,
-    syncOn: isSyncOnline(),
+    syncOn: isSyncOnline() && !isDeviceSyncOff(),
     waiting: pendingUploads(),
     online: getPresenceCount(),
   };
@@ -139,7 +140,7 @@ function buildRows(live: Live, cloud: CloudSize | undefined): Row[] {
       label: "App data saved on device",
       value: live.saved.chars && percentOf(live.saved.chars, live.saved.limit) === 0 ? "<1%" : `${percentOf(live.saved.chars, live.saved.limit)}%`,
       note: live.saved.large
-        ? `${formatBytes(live.saved.chars)} of 50 MB`
+        ? `${formatBytes(live.saved.chars)} of 500 MB`
         : `${formatBytes(live.saved.chars)} of about 5 MB; this browser could not open the larger storage`,
       percent: percentOf(live.saved.chars, live.saved.limit),
     },

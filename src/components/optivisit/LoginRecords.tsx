@@ -152,12 +152,12 @@ function Records({
   const users = accessStore.getUsers();
   const me = currentUser?.id ?? "owner";
   const seesAll = !currentUser || currentUser.role === "Super Admin";
-  // The first Super User's own records stay hidden from the other Super User unless allowed.
+  // The first Super User's own records stay hidden from everyone else unless allowed.
   const ownerId = ownerUserId(users);
-  const hideOwner = !!currentUser && seesAll && currentUser.id !== ownerId && !currentUser.seeOwnerRecords;
+  const hideOwner = !!currentUser && currentUser.id !== ownerId && !currentUser.seeOwnerRecords;
   const mySalesmen = scopedSalesmanIds(currentUser) ?? [];
   const allowedRecords = (data?.records ?? []).filter(
-    (r) => !(hideOwner && r.userId === ownerId) && (seesAll || canSeeRecord(r, me, mySalesmen))
+    (r) => (r.userId === ownerId ? !hideOwner : seesAll || canSeeRecord(r, me, mySalesmen))
   );
 
   const salesmanList = salesmen

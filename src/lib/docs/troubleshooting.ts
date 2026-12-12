@@ -18,6 +18,7 @@ export const troubleshooting: DocData = {
       ["The app returned to the sign-in screen", "You signed out, tapped Lock app, a Super User logged you out, your account was removed, or the sign-in time ran out.", "Sign in again. Tick \"Keep me logged in\" on your own phone to stay signed in longer."],
       ["Logout sent to a user has not happened", "That device needs internet and the latest version of the app.", "Open the app on that device with internet. Older versions: publish and update first, then send Logout again."],
       ["There is no Logout button beside the owner account", "The owner account cannot be signed out by another user, and Logout all skips it.", "Sign out from the owner account's own device."],
+      ["User Management is not shown in Settings", "View-only access is switched off for your account.", "A Super User switches on Access view-only mode beside your name."],
       ["Login Records says to wait 30 seconds", "Too many wrong PINs were typed.", "Wait 30 seconds, then enter your own PIN."],
     ]),
     area("Menus, tabs and screen", [
@@ -26,8 +27,8 @@ export const troubleshooting: DocData = {
       ["The menu shows only icons", "Menu size is Small, or the side panel is closed.", "Tap the arrow on the side panel, or choose Medium under Settings › Appearance › View & Text Size."],
       ["Letters are too small or too big", "Your own view settings.", "Settings › Appearance › View & Text Size: change Text size, or tap Reset."],
       ["The Documents section or one document is missing", "Only the first Super User sees documents unless that account allows it.", "Ask the first Super User to switch it on with Documents & Version beside your name in User Management."],
-      ["The Login Records tab is missing", "It is off for everyone except Super Users, and the owner account can switch it off for the other Super User.", "A Super User turns it on for others in User Management, under \"Login Records tab\"; for the other Super User, the owner account uses the Login Records button beside that user."],
-      ["Some logins are missing from Login Records", "The owner account's own records are hidden from the other Super User unless allowed.", "The owner account switches \"Show my login records\" on with the Login Records button beside that user."],
+      ["The Login Records tab is missing", "It is off for everyone except Super Users until switched on, and the owner account can switch it off for the other Super User.", "A Super User uses the Login Records button beside your name in User Management."],
+      ["Some logins are missing from Login Records", "The owner account's own records are hidden from everyone else unless allowed.", "The owner account switches \"Show my login records\" on with the Login Records button beside that user."],
     ]),
     area("Counts and reports", [
       ["Reports & Analytics is not in the menu", "Only Super Users and Admins can have it, and only the owner account switches it on.", "Ask the owner account to use the Reports button beside your name in User Management."],
@@ -75,6 +76,7 @@ export const troubleshooting: DocData = {
     ]),
     area("Saving, sync and updates", [
       ["Another phone does not show my visit", "Both devices need internet. Super Users: Settings › Memory & System Monitor › Live sync.", "Keep the app open with internet for a minute. Waiting changes upload by themselves. Do not erase data or uninstall first."],
+      ["The dot is blue or yellow and nothing new arrives", "Live Sync is off for you.", "Keep working; nothing is lost. Ask a Super User to switch Live Sync on for you in User Management."],
       ["No internet in the field", "The app keeps working and saves on the device.", "Open the app again when internet returns so it can upload."],
       ["\"Could not save on this device\"", "Phone storage is full, or the browser is in private mode.", "Free some space, use a normal window, then reopen the app."],
       ["A new feature is not showing", "The app may still be running the previous version.", "Close the app fully and open it again (twice if needed)."],

@@ -1,8 +1,12 @@
-// The dot beside the user's name: green while data is working, red while it is not.
+// The dot beside the user's name: green while data is working, red while it is not, and
+// yellow, lined green or blue while Live Sync is switched off for some or all users.
 // The browser's own "online" flag stays on when a phone has signal or Wi-Fi but no data left,
 // so the app's server is asked as well.
 
 import { useEffect, useState } from "react";
+import { LIVE_SYNC_EVENT, liveSyncOffUsers, SYNC_DOTS, syncDot } from "@/lib/live-sync";
+import { accessStore } from "@/lib/optivisit-access";
+import { SYNC_EVENT } from "@/lib/optivisit-sync";
 
 const CHECK_EVERY_MS = 15_000;
 const GIVE_UP_AFTER_MS = 8_000;
@@ -52,14 +56,18 @@ function useDataWorking() {
 
 export function ConnectionDot() {
   const working = useDataWorking();
+  const [, redraw] = useState(0);
+  useEffect(() => {
+    const changed = () => redraw((n) => n + 1);
+    window.addEventListener(LIVE_SYNC_EVENT, changed);
+    window.addEventListener(SYNC_EVENT, changed);
+    return () => {
+      window.removeEventListener(LIVE_SYNC_EVENT, changed);
+      window.removeEventListener(SYNC_EVENT, changed);
+    };
+  }, []);
   if (working === null) return null;
-  const label = working ? "Online" : "No internet data";
-  return (
-    <span
-      role="status"
-      title={label}
-      aria-label={label}
-      className={`h-2 w-2 shrink-0 rounded-full ring-1 ring-white/80 ${working ? "bg-green-500" : "bg-red-500"}`}
-    />
-  );
+  const users = accessStore.getUsers().map((u) => u.id);
+  const { label, className, style } = SYNC_DOTS[syncDot(users, accessStore.getCurrentUserId(), liveSyncOffUsers(), working)];
+  return <span role="status" title={label} aria-label={label} style={style} className={`h-2.5 w-2.5 shrink-0 rounded-full ring-1 ring-white/80 ${className}`} />;
 }

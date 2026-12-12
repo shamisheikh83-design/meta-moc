@@ -6,7 +6,7 @@
 export const DB_KEYS = ["ov_visits", "ov_retailers", "ov_salesmen", "ov_products", "ov_plans", "ov_shop_acks", "ov_report_log"] as const;
 
 /** The app's storage allowance, and the old one that still applies if IndexedDB is unusable. */
-export const DATA_LIMIT = 50 * 1024 * 1024;
+export const DATA_LIMIT = 500 * 1024 * 1024;
 const LOCAL_LIMIT = 5 * 1024 * 1024;
 
 export const SAVE_FAILED_EVENT = "ov-save-failed";

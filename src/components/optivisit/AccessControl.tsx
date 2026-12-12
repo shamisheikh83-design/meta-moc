@@ -8,7 +8,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Switch } from "@/components/ui/switch";
-import { ShieldCheck, Trash2, UserPlus, LogOut, KeyRound, Pencil, ArrowRightLeft, Download, ArrowLeft, AlertTriangle, Mail, Lock, Layers, Plus, Copy, ChevronUp, ChevronDown, History } from "lucide-react";
+import { ShieldCheck, Trash2, UserPlus, LogOut, KeyRound, Pencil, ArrowRightLeft, Download, ArrowLeft, AlertTriangle, Mail, Lock, Layers, Plus, Copy, ChevronUp, ChevronDown, History, Info } from "lucide-react";
 import { toast } from "sonner";
 import {
   ROLES,
@@ -24,6 +24,8 @@ import {
   ownerUserId,
   setOwnerGrants,
   setRecordsAccess,
+  recordsPermissions,
+  isRecordsPermission,
   superAdmins,
   createUser,
   changeRole,
@@ -56,6 +58,8 @@ import {
   type Role,
 } from "@/lib/optivisit-access";
 import { formatAppDateTime } from "@/lib/app-time";
+import { LIVE_SYNC_EVENT, liveSyncOffUsers, setLiveSyncOffUsers, SYNC_DOTS } from "@/lib/live-sync";
+import { SYNC_EVENT } from "@/lib/optivisit-sync";
 import { OUTCOMES, setSessionUser, store, type Salesman, type Visibility } from "@/lib/optivisit-store";
 import { statusLabel, VISIT_KINDS } from "@/lib/report-counts";
 import { applyVisibility, DASHBOARD_CARDS, visibilityFor } from "@/lib/visibility";
@@ -67,6 +71,9 @@ import {
   transferUserData,
   type DateRange,
 } from "@/lib/optivisit-userdata";
+
+/** A user below Super User whose view-only access details are switched off. */
+export const hasNoAccessView = (user: AppUser | null) => !!user && user.role !== "Super Admin" && user.accessViewOnly === false;
 
 export function AccessControl({
   currentUser,
@@ -83,16 +90,8 @@ export function AccessControl({
   if (currentUser.role === "Super Admin")
     return <SuperUserSection key={currentUser.id} users={users} currentUser={currentUser} onChanged={onChanged} />;
 
-  return currentUser.accessViewOnly === false ? (
-    <div className="rounded-xl border p-4 flex items-center gap-2">
-      <Lock className="w-4 h-4 shrink-0 text-muted-foreground" />
-      <p className="text-xs text-muted-foreground">
-        Your Super User has not made view-only access details available for your account.
-      </p>
-    </div>
-  ) : (
-    <OwnAccessView key={currentUser.id} currentUser={currentUser} />
-  );
+  // With view-only access switched off there is nothing to show (see hasNoAccessView).
+  return hasNoAccessView(currentUser) ? null : <OwnAccessView key={currentUser.id} currentUser={currentUser} />;
 }
 
 /** User Management for Super Users: signed out each time Settings is opened, until their PIN is entered. */
@@ -351,6 +350,8 @@ function SignInPanel({ users, onChanged }: { users: AppUser[]; onChanged: () => 
 const OWNER_ITEMS = PERMISSION_CATALOG.flatMap((g) => g.items).filter((i) => isOwnerOnly(i.id));
 const REPORT_ITEMS = OWNER_ITEMS.filter((i) => isReportsPermission(i.id));
 const DOC_ITEMS = OWNER_ITEMS.filter((i) => !isReportsPermission(i.id));
+/** Login Records has its own button, so its switches are not in the access checklists. */
+const RECORD_ITEMS = PERMISSION_CATALOG.flatMap((g) => g.items).filter((i) => isRecordsPermission(i.id));
 
 /** The first Super User's switches: who else may open Documents and Build & Version. */
 function OwnerAccessDialog({ user, onChanged, reports = false }: { user: AppUser; onChanged: () => void; reports?: boolean }) {
@@ -407,58 +408,182 @@ function OwnerAccessDialog({ user, onChanged, reports = false }: { user: AppUser
   );
 }
 
-/** The first Super User's Login Records switches for another Super User. */
-function RecordsAccessDialog({ user, onChanged }: { user: AppUser; onChanged: () => void }) {
+/** All Login Records switches for one user. Only the first Super User decides who sees their own logins. */
+function RecordsAccessDialog({ user, byOwner, onChanged }: { user: AppUser; byOwner: boolean; onChanged: () => void }) {
   const [open, setOpen] = useState(false);
-  const [tab, setTab] = useState(true);
+  const [on, setOn] = useState<string[]>([]);
   const [owner, setOwner] = useState(false);
+  const tab = on.includes("records.view");
 
   const openChange = (next: boolean) => {
     if (next) {
-      setTab(!user.recordsOff);
+      setOn(recordsPermissions(user));
       setOwner(!!user.seeOwnerRecords);
     }
     setOpen(next);
   };
 
   const save = () => {
-    setRecordsAccess(user.id, { tab, owner });
+    setRecordsAccess(user.id, on, byOwner ? tab && owner : undefined);
     toast.success(`Login Records access updated for ${user.name}`);
     setOpen(false);
     onChanged();
   };
 
+  const count = recordsPermissions(user).length;
+
   return (
     <Dialog open={open} onOpenChange={openChange}>
       <DialogTrigger asChild>
         <Button size="sm" variant="outline" className="h-8 text-xs">
-          <History className="mr-1 h-3.5 w-3.5" /> Login Records
+          <History className="mr-1 h-3.5 w-3.5" /> Login Records{count ? ` (${count})` : ""}
         </Button>
       </DialogTrigger>
       <DialogContent className="max-h-[calc(100dvh-1rem)] w-[calc(100%-1rem)] max-w-md overflow-y-auto rounded-xl p-4 sm:p-6">
         <DialogHeader>
           <DialogTitle>Login Records · {user.name}</DialogTitle>
         </DialogHeader>
-        <p className="text-xs text-muted-foreground">Only you can change these.</p>
         <div className="divide-y rounded-xl border">
-          <label className="flex cursor-pointer items-center justify-between gap-3 px-3 py-2 text-sm">
-            <span>
-              Login Records tab
-              <span className="block text-[0.6875rem] text-muted-foreground">Off hides the tab for this Super User.</span>
-            </span>
-            <Switch checked={tab} onCheckedChange={(v) => { setTab(v); if (!v) setOwner(false); }} />
-          </label>
-          <label className="flex cursor-pointer items-center justify-between gap-3 px-3 py-2 text-sm">
-            <span>
-              Show my login records
-              <span className="block text-[0.6875rem] text-muted-foreground">Lets this Super User see the owner account's own logins.</span>
-            </span>
-            <Switch checked={owner} disabled={!tab} onCheckedChange={setOwner} />
-          </label>
+          {RECORD_ITEMS.map((item) => {
+            const main = item.id === "records.view";
+            return (
+              <label key={item.id} className="flex cursor-pointer items-center justify-between gap-3 px-3 py-2 text-sm">
+                <span>
+                  {main ? "Login Records tab" : item.label}
+                  <span className="block text-[0.6875rem] text-muted-foreground">
+                    {main ? "Off hides the tab for this user. It opens with their own PIN." : "In the Login Records tab"}
+                  </span>
+                </span>
+                <Switch
+                  checked={on.includes(item.id)}
+                  disabled={!main && !tab}
+                  onCheckedChange={(v) => setOn((list) => (v ? [...list, item.id] : main ? [] : list.filter((id) => id !== item.id)))}
+                />
+              </label>
+            );
+          })}
+          {byOwner && (
+            <label className="flex cursor-pointer items-center justify-between gap-3 px-3 py-2 text-sm">
+              <span>
+                Show my login records
+                <span className="block text-[0.6875rem] text-muted-foreground">Lets this user see the owner account's own logins.</span>
+              </span>
+              <Switch checked={tab && owner} disabled={!tab} onCheckedChange={setOwner} />
+            </label>
+          )}
         </div>
         <DialogFooter><Button className="w-full" onClick={save}>Save</Button></DialogFooter>
       </DialogContent>
     </Dialog>
+  );
+}
+
+/* --------------- live sync --------------- */
+/** Switch Live Sync off for chosen users, so their devices work offline, or back on for everyone. */
+function LiveSyncControl({ users, currentUser }: { users: AppUser[]; currentUser: AppUser }) {
+  const [, redraw] = useState(0);
+  const [picking, setPicking] = useState(false);
+  const [legend, setLegend] = useState(false);
+  const [targets, setTargets] = useState<string[]>([]);
+  useEffect(() => {
+    const changed = () => redraw((n) => n + 1);
+    window.addEventListener(LIVE_SYNC_EVENT, changed);
+    window.addEventListener(SYNC_EVENT, changed);
+    return () => {
+      window.removeEventListener(LIVE_SYNC_EVENT, changed);
+      window.removeEventListener(SYNC_EVENT, changed);
+    };
+  }, []);
+
+  const off = liveSyncOffUsers().filter((id) => users.some((u) => u.id === id));
+  const listed = [currentUser, ...users.filter((u) => u.id !== currentUser.id)];
+
+  const pick = () => {
+    setTargets(off);
+    setPicking(true);
+  };
+  const apply = (ids: string[]) => {
+    setLiveSyncOffUsers(ids);
+    toast.success(ids.length ? `Live Sync is off for ${ids.length} user${ids.length === 1 ? "" : "s"}` : "Live Sync is on for all users");
+    setPicking(false);
+  };
+
+  return (
+    <div className="flex items-center justify-between gap-2 rounded-xl border p-3">
+      <div className="min-w-0">
+        <div className="flex items-center gap-1">
+          <p className="text-xs font-medium">Live Sync</p>
+          <Button type="button" size="icon" variant="ghost" className="h-6 w-6 rounded-full" aria-label="What the dot colours mean" title="What the dot colours mean" onClick={() => setLegend(true)}>
+            <Info className="h-4 w-4" />
+          </Button>
+        </div>
+        <p className="text-[0.625rem] text-muted-foreground">
+          {off.length ? `Off for ${off.length} of ${users.length} users. They work offline until it is on again.` : "On for all users."}
+        </p>
+      </div>
+      <div className="flex shrink-0 items-center gap-2">
+        {off.length > 0 && (
+          <Button type="button" size="sm" variant="outline" className="h-8 text-xs" onClick={pick}>
+            Change users
+          </Button>
+        )}
+        <Switch checked={off.length === 0} onCheckedChange={(on) => (on ? apply([]) : pick())} aria-label="Live Sync" />
+      </div>
+
+      <Dialog open={picking} onOpenChange={setPicking}>
+        <DialogContent className="max-h-[calc(100dvh-1rem)] w-[calc(100%-1rem)] max-w-md overflow-y-auto rounded-xl p-4 sm:p-6">
+          <DialogHeader>
+            <DialogTitle>Turn Live Sync off for</DialogTitle>
+          </DialogHeader>
+          <p className="text-xs text-muted-foreground">
+            Ticked users work offline: they can still add visits, which upload when Live Sync is on again. Unticked users stay on.
+          </p>
+          <div className="grid grid-cols-2 gap-2">
+            <Button type="button" size="sm" variant="outline" onClick={() => setTargets(users.map((u) => u.id))}>Select All</Button>
+            <Button type="button" size="sm" variant="outline" onClick={() => setTargets([])}>Clear Selection</Button>
+          </div>
+          <ul className="divide-y rounded-xl border">
+            {listed.map((u) => (
+              <li key={u.id}>
+                <label className="flex cursor-pointer items-center gap-2 px-3 py-2 text-sm">
+                  <Checkbox checked={targets.includes(u.id)} onCheckedChange={(on) => setTargets((t) => (on === true ? [...t, u.id] : t.filter((id) => id !== u.id)))} />
+                  <span className="min-w-0 flex-1 truncate">{u.name}{u.id === currentUser.id ? " (you)" : ""}</span>
+                  <span className="text-xs text-muted-foreground">{u.role}</span>
+                </label>
+              </li>
+            ))}
+          </ul>
+          {targets.includes(currentUser.id) && (
+            <p className="text-xs text-amber-700 dark:text-amber-300">
+              You are selected: your own changes, including user management, stay on this device until Live Sync is on again.
+            </p>
+          )}
+          <DialogFooter className="gap-2">
+            <Button type="button" variant="outline" onClick={() => setPicking(false)}>Cancel</Button>
+            <Button type="button" onClick={() => apply(targets)}>
+              {targets.length ? `Turn off for ${targets.length}` : "Keep on for all"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={legend} onOpenChange={setLegend}>
+        <DialogContent className="w-[calc(100%-1rem)] max-w-sm rounded-xl p-4 sm:p-6">
+          <DialogHeader>
+            <DialogTitle>Dot colours beside your name</DialogTitle>
+          </DialogHeader>
+          <ul className="space-y-3">
+            {Object.values(SYNC_DOTS).map((d) => (
+              <li key={d.label} className="flex items-start gap-3 text-sm">
+                <span aria-hidden style={d.style} className={`mt-0.5 h-4 w-4 shrink-0 rounded-full ring-1 ring-border ${d.className}`} />
+                <span>{d.meaning}</span>
+              </li>
+            ))}
+          </ul>
+          <DialogFooter><Button className="w-full" onClick={() => setLegend(false)}>OK</Button></DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </div>
   );
 }
 
@@ -644,6 +769,8 @@ function SuperUserPanel({
         </div>
       )}
 
+      <LiveSyncControl users={users} currentUser={currentUser} />
+
       <div className="flex items-center justify-between gap-2 rounded-xl border p-3">
         <div className="min-w-0">
           <p className="text-xs font-medium">Logout all users</p>
@@ -705,7 +832,9 @@ function SuperUserPanel({
                 <PermissionsDialog user={u} onChanged={onChanged} />
                 {currentUser.id === ownerUserId(users) && u.id !== currentUser.id && <OwnerAccessDialog user={u} onChanged={onChanged} />}
                 {currentUser.id === ownerUserId(users) && u.id !== currentUser.id && canHaveReports(u.role) && <OwnerAccessDialog user={u} onChanged={onChanged} reports />}
-                {currentUser.id === ownerUserId(users) && u.id !== currentUser.id && u.role === "Super Admin" && <RecordsAccessDialog user={u} onChanged={onChanged} />}
+                {u.id !== ownerUserId(users) && u.id !== currentUser.id && (currentUser.id === ownerUserId(users) || u.role !== "Super Admin") && (
+                  <RecordsAccessDialog user={u} byOwner={currentUser.id === ownerUserId(users)} onChanged={onChanged} />
+                )}
                 {isScopedRole(u.role) && <SalesmenDialog user={u} onChanged={onChanged} />}
                 <EditUserDialog user={u} onChanged={onChanged} />
                 <TransferDataDialog user={u} users={users} onChanged={onChanged} />
@@ -1289,7 +1418,7 @@ function PermissionChecklist({ value, onChange, wide }: { value: string[]; onCha
 
   return (
     <div className={wide ? "gap-3 sm:columns-2 lg:columns-3 [&>div]:mb-3 [&>div]:break-inside-avoid" : "space-y-3"}>
-      {PERMISSION_CATALOG.filter((group) => !group.items.every((i) => isOwnerOnly(i.id))).map((group) => (
+      {PERMISSION_CATALOG.filter((group) => !group.items.every((i) => isOwnerOnly(i.id) || isRecordsPermission(i.id))).map((group) => (
         <div key={group.id} className="rounded-lg border p-2">
           <div className="flex items-center justify-between mb-1.5">
             <span className="text-xs font-semibold">

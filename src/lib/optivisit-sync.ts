@@ -4,6 +4,7 @@
 // record by record (see sync-merge.ts), so saving on one device never drops another's work.
 
 import { supabase } from "@/integrations/supabase/client";
+import { isDeviceSyncOff, LIVE_SYNC_KEY } from "@/lib/live-sync";
 import { getData, inDatabase, onDataWrite, putData, syncMetaStore } from "@/lib/optivisit-db";
 import { marksOf, mergeData, sameData, type Marks } from "@/lib/sync-merge";
 
@@ -21,6 +22,7 @@ export const SYNC_KEYS = [
   "ov_users",
   "ov_access_profiles",
   "ov_theme",
+  LIVE_SYNC_KEY,
 ] as const;
 
 const K_DEVICE = "ov_device_id";
@@ -36,6 +38,7 @@ type Meta = Record<string, string>;
 let started = false;
 let originalSetItem: ((k: string, v: string) => void) | null = null;
 let online = false;
+let wasOff = false;
 
 function deviceId(): string {
   let id = localStorage.getItem(K_DEVICE);
@@ -206,9 +209,16 @@ const retries = new Map<string, ReturnType<typeof setTimeout>>();
 
 function sync(key: string): Promise<void> {
   const next = (queues.get(key) ?? Promise.resolve()).then(async () => {
+    const theSwitch = key === LIVE_SYNC_KEY;
+    if (!theSwitch) {
+      // Let a running check of the Live Sync switch finish first. While off, changes stay marked.
+      await queues.get(LIVE_SYNC_KEY);
+      if (isDeviceSyncOff()) return;
+    }
     try {
       if (await reconcile(key)) notify();
       online = true;
+      if (theSwitch) checkLiveSync();
     } catch {
       // No connection or the cloud refused: the change stays marked and is tried again.
       if (!retries.has(key)) {
@@ -227,9 +237,18 @@ function sync(key: string): Promise<void> {
 }
 
 const pending = new Map<string, ReturnType<typeof setTimeout>>();
+/** Catch up when this device comes back onto Live Sync (switched on, or another user signed in). */
+export function checkLiveSync() {
+  const off = isDeviceSyncOff();
+  const resumed = wasOff && !off;
+  wasOff = off;
+  if (resumed) void initialSync();
+}
+
 /** A change saved on this device: remember it at once, upload shortly. */
 function localChange(key: string) {
   setDirty(key, true);
+  if (key === LIVE_SYNC_KEY) checkLiveSync();
   const existing = pending.get(key);
   if (existing) clearTimeout(existing);
   pending.set(
@@ -259,6 +278,7 @@ export function startSync() {
     if (isShared(key)) localChange(key);
   });
 
+  wasOff = isDeviceSyncOff();
   void initialSync();
 
   const channel = supabase
@@ -289,7 +309,8 @@ export function startSync() {
   };
 }
 
-/** Check every data set against the cloud. */
+/** Check every data set against the cloud, the Live Sync switch first. */
 export async function initialSync() {
-  await Promise.all(SYNC_KEYS.map(sync));
+  await sync(LIVE_SYNC_KEY);
+  await Promise.all(SYNC_KEYS.filter((key) => key !== LIVE_SYNC_KEY).map(sync));
 }

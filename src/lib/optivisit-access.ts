@@ -200,9 +200,11 @@ export type AppUser = {
   logoutAt?: string;
   /** Documents and Build & Version switches turned on for this user by the first Super User. */
   ownerGrants?: string[];
+  /** Login Records switches set with the Login Records button; unset = what the access level gives. */
+  records?: string[];
   /** Another Super User: the first Super User has switched the Login Records tab off for them. */
   recordsOff?: boolean;
-  /** Another Super User: the first Super User lets them see the first Super User's own login records. */
+  /** The first Super User lets this user see the first Super User's own login records. */
   seeOwnerRecords?: boolean;
   /** Custom access level profile this user follows. Cleared when their access is edited by hand. */
   profileId?: string;
@@ -349,10 +351,28 @@ export function ownerUserId(users: AppUser[] = accessStore.getUsers()): string |
   return superAdmins(users).sort((a, b) => a.createdAt.localeCompare(b.createdAt))[0]?.id;
 }
 
-/** The first Super User's two Login Records switches for another Super User. */
-export function setRecordsAccess(userId: string, access: { tab: boolean; owner: boolean }) {
+export const isRecordsPermission = (permission: string) => permission.startsWith("records.");
+
+/** The Login Records switches a user has now. Nothing works without the tab itself. */
+export function recordsPermissions(user: AppUser): string[] {
+  const own =
+    user.records ??
+    (user.role === "Super Admin"
+      ? user.recordsOff
+        ? []
+        : allPermissionIds().filter(isRecordsPermission)
+      : user.permissions.filter(isRecordsPermission));
+  return own.includes("records.view") ? own.filter(isRecordsPermission) : [];
+}
+
+/** Save one user's Login Records switches. `owner` is left as it was when not given. */
+export function setRecordsAccess(userId: string, records: string[], owner?: boolean) {
   accessStore.setUsers(
-    accessStore.getUsers().map((u) => (u.id === userId ? { ...u, recordsOff: !access.tab, seeOwnerRecords: access.owner } : u))
+    accessStore.getUsers().map((u) =>
+      u.id === userId
+        ? { ...u, records, recordsOff: !records.includes("records.view"), ...(owner === undefined ? {} : { seeOwnerRecords: owner }) }
+        : u
+    )
   );
 }
 
@@ -373,10 +393,10 @@ export function effectivePermissions(user: AppUser | null): string[] {
   if (user.id === ownerUserId()) return allPermissionIds();
   // Accounts saved earlier may still list switches that have since been removed.
   const known = new Set(allPermissionIds());
-  let own = user.role === "Super Admin" ? allPermissionIds() : user.permissions.filter((p) => known.has(p));
-  if (user.role === "Super Admin" && user.recordsOff) own = own.filter((p) => !p.startsWith("records."));
+  const own = user.role === "Super Admin" ? allPermissionIds() : user.permissions.filter((p) => known.has(p));
   const grants = (user.ownerGrants ?? []).filter((p) => known.has(p) && isOwnerOnly(p) && (!isReportsPermission(p) || canHaveReports(user.role)));
-  return [...own.filter((p) => !isOwnerOnly(p)), ...grants];
+  const records = recordsPermissions(user).filter((p) => known.has(p));
+  return [...own.filter((p) => !isOwnerOnly(p) && !isRecordsPermission(p)), ...records, ...grants];
 }
 
 export function can(user: AppUser | null, permission: string): boolean {
