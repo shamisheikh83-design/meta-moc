@@ -19,6 +19,8 @@ import {
   accessStore,
   effectivePermissions,
   isOwnerOnly,
+  isReportsPermission,
+  canHaveReports,
   ownerUserId,
   setOwnerGrants,
   setRecordsAccess,
@@ -347,45 +349,49 @@ function SignInPanel({ users, onChanged }: { users: AppUser[]; onChanged: () => 
 
 /* --------------- documents and build & version --------------- */
 const OWNER_ITEMS = PERMISSION_CATALOG.flatMap((g) => g.items).filter((i) => isOwnerOnly(i.id));
+const REPORT_ITEMS = OWNER_ITEMS.filter((i) => isReportsPermission(i.id));
+const DOC_ITEMS = OWNER_ITEMS.filter((i) => !isReportsPermission(i.id));
 
 /** The first Super User's switches: who else may open Documents and Build & Version. */
-function OwnerAccessDialog({ user, onChanged }: { user: AppUser; onChanged: () => void }) {
+function OwnerAccessDialog({ user, onChanged, reports = false }: { user: AppUser; onChanged: () => void; reports?: boolean }) {
+  const items = reports ? REPORT_ITEMS : DOC_ITEMS;
+  const name = reports ? "Reports & Analytics" : "Documents & Version";
   const [open, setOpen] = useState(false);
   const [on, setOn] = useState<string[]>([]);
 
   const openChange = (next: boolean) => {
-    if (next) setOn(user.ownerGrants ?? []);
+    if (next) setOn((user.ownerGrants ?? []).filter((p) => items.some((i) => i.id === p)));
     setOpen(next);
   };
 
   const save = () => {
-    setOwnerGrants(user.id, on);
-    toast.success(`Documents and Build & Version updated for ${user.name}`);
+    setOwnerGrants(user.id, on, (p) => items.some((i) => i.id === p));
+    toast.success(`${name} updated for ${user.name}`);
     setOpen(false);
     onChanged();
   };
 
-  const count = (user.ownerGrants ?? []).length;
+  const count = (user.ownerGrants ?? []).filter((p) => items.some((i) => i.id === p)).length;
 
   return (
     <Dialog open={open} onOpenChange={openChange}>
       <DialogTrigger asChild>
         <Button size="sm" variant="outline" className="h-8 text-xs">
-          <Lock className="mr-1 h-3.5 w-3.5" /> Documents &amp; Version{count ? ` (${count})` : ""}
+          <Lock className="mr-1 h-3.5 w-3.5" /> {reports ? "Reports" : "Documents & Version"}{count ? ` (${count})` : ""}
         </Button>
       </DialogTrigger>
       <DialogContent className="max-h-[calc(100dvh-1rem)] w-[calc(100%-1rem)] max-w-md overflow-y-auto rounded-xl p-4 sm:p-6">
         <DialogHeader>
-          <DialogTitle>Documents &amp; Version · {user.name}</DialogTitle>
+          <DialogTitle>{name} · {user.name}</DialogTitle>
         </DialogHeader>
         <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
           <span>Only you can change these. Off means hidden for this user.</span>
-          <button type="button" className="shrink-0 underline" onClick={() => setOn(on.length === OWNER_ITEMS.length ? [] : OWNER_ITEMS.map((i) => i.id))}>
+          <button type="button" className="shrink-0 underline" onClick={() => setOn(on.length === items.length ? [] : items.map((i) => i.id))}>
             toggle all
           </button>
         </div>
         <div className="divide-y rounded-xl border">
-          {OWNER_ITEMS.map((item) => (
+          {items.map((item) => (
             <label key={item.id} className="flex cursor-pointer items-center justify-between gap-3 px-3 py-2 text-sm">
               <span>
                 {item.label}
@@ -698,6 +704,7 @@ function SuperUserPanel({
                 {u.id !== ownerUserId(users) && u.id !== currentUser.id && <LogoutDialog users={[u]} onChanged={onChanged} />}
                 <PermissionsDialog user={u} onChanged={onChanged} />
                 {currentUser.id === ownerUserId(users) && u.id !== currentUser.id && <OwnerAccessDialog user={u} onChanged={onChanged} />}
+                {currentUser.id === ownerUserId(users) && u.id !== currentUser.id && canHaveReports(u.role) && <OwnerAccessDialog user={u} onChanged={onChanged} reports />}
                 {currentUser.id === ownerUserId(users) && u.id !== currentUser.id && u.role === "Super Admin" && <RecordsAccessDialog user={u} onChanged={onChanged} />}
                 {isScopedRole(u.role) && <SalesmenDialog user={u} onChanged={onChanged} />}
                 <EditUserDialog user={u} onChanged={onChanged} />
@@ -953,7 +960,7 @@ function AddUserDialog({ onChanged, supersCount }: { onChanged: () => void; supe
             </Select>
           </Row>
           {role === "Super Admin" ? (
-            <p className="text-xs text-muted-foreground">Super Users are linked to every feature automatically, apart from Documents and Build &amp; Version.</p>
+            <p className="text-xs text-muted-foreground">Super Users are linked to every feature automatically, apart from Documents, Build &amp; Version and Reports &amp; Analytics.</p>
           ) : (
             <>
               {profileId && (
@@ -996,7 +1003,7 @@ function PermissionsDialog({ user, onChanged }: { user: AppUser; onChanged: () =
         <DialogHeader><DialogTitle>{user.name} · {user.role}</DialogTitle></DialogHeader>
         {isSuper ? (
           <p className="text-xs text-muted-foreground">
-            Super Users have every tab, module, feature, status, report and setting. Documents and Build &amp; Version are switched on by the first Super User.
+            Super Users have every tab, module, feature, status, report and setting. Documents, Build &amp; Version and Reports &amp; Analytics are switched on by the first Super User.
           </p>
         ) : (
           <PermissionChecklist value={perms} onChange={setPerms} />

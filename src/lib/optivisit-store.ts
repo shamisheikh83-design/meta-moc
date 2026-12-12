@@ -1,6 +1,7 @@
 // Local storage helpers for OptiVisit app (client-only PIN + data)
 
 import { getData, setData } from "./optivisit-db";
+import type { ReportLogEntry } from "./report-log";
 
 export const VISIT_STATUSES = ["Visited", "Not Visited", "No Update", "Holiday"] as const;
 export type VisitStatus = (typeof VISIT_STATUSES)[number];
@@ -221,6 +222,7 @@ const K_SALESMEN = "ov_salesmen";
 const K_PRODUCTS = "ov_products";
 const K_PLANS = "ov_plans";
 const K_SHOP_ACKS = "ov_shop_acks";
+const K_REPORT_LOG = "ov_report_log";
 const K_CUSTOM_CATEGORIES = "ov_custom_categories";
 const K_SETTINGS = "ov_settings";
 const K_SESSION = "ov_session";
@@ -244,6 +246,9 @@ export const store = {
   /** Which shop changes each user has acknowledged: id is "userId|shopId". */
   getShopAcks: () => read<{ id: string; at: string }[]>(K_SHOP_ACKS, []),
   setShopAcks: (v: { id: string; at: string }[]) => write(K_SHOP_ACKS, v),
+  /** Reports & Analytics: every report made, newest first (see report-log.ts). */
+  getReportLog: () => read<ReportLogEntry[]>(K_REPORT_LOG, []),
+  setReportLog: (v: ReportLogEntry[]) => write(K_REPORT_LOG, v),
   getVisits: () => read<Visit[]>(K_VISITS, []),
   setVisits: (v: Visit[]) => write(K_VISITS, v),
   getRetailers: () => read<Retailer[]>(K_RETAILERS, []),

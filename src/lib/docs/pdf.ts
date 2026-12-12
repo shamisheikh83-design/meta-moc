@@ -40,7 +40,7 @@ const EXTRA: Record<string, [byte: number, width: number]> = {
 const SPELLED: Record<string, string> = { "→": "->", "≥": ">=", "≤": "<=", "✓": "Yes", "₨": "Rs", " ": " " };
 
 /** Only characters the fonts can draw; anything else becomes "?". */
-const clean = (text: string) =>
+export const clean = (text: string) =>
   Array.from(text.replace(/\s+/g, " "))
     .map((ch) => {
       const code = ch.charCodeAt(0);
@@ -79,7 +79,7 @@ export function wrap(text: string, font: Font, size: number, width: number): str
 }
 
 /** A PDF string: brackets and backslashes escaped, other bytes written as codes. */
-const pdfString = (text: string) =>
+export const pdfString = (text: string) =>
   `(${Array.from(text)
     .map((ch) => {
       const byte = EXTRA[ch]?.[0] ?? ch.charCodeAt(0);

@@ -15,7 +15,7 @@ const accessSection = (): DocSection => ({
   title: "Appendix: what each level can do at first",
   blocks: [
     {
-      p: "Where each level starts. A Super User can change any switch for one user, or build a custom profile. Super Users have everything, except that Documents and Build & Version belong to the first Super User, who switches them on for others (the Super User column below shows that first account). Everyone can open Settings, and only Super Users manage users.",
+      p: "Where each level starts. A Super User can change any switch for one user, or build a custom profile. Super Users have everything, except that Documents, Build & Version and Reports & Analytics belong to the first Super User, who switches them on for others (the Super User column below shows that first account). Everyone can open Settings, and only Super Users manage users.",
     },
     ...PERMISSION_CATALOG.flatMap((group) => [
       { p: group.label },
@@ -111,6 +111,7 @@ export function manual(): DocData {
               ["Planner", "Plan which shops to visit on which day."],
               ["Team", "Retailers (shops) and Salesmen."],
               ["Products", "The lens product list."],
+              ["Reports & Analytics", "Visit reports and PDF export (Super Users and Admins, when switched on)."],
               ["Login Records", "Who signed in, when and for how long."],
               ["Settings", "Users, appearance, security, backup and documents."],
             ],
@@ -312,7 +313,45 @@ export function manual(): DocData {
         },
       ),
       chapter(
-        "13. Settings: User Management",
+        "13. Reports & Analytics",
+        { p: "A separate tab for building and printing visit reports. It is for Super Users and Admins only, and it is switched on by the owner account (the first Super User). Until then it is hidden for everyone else." },
+        {
+          list: [
+            "Choose the Period (Today, This week, This month, Last 30 days, All time or Custom dates), then Salesmen, Cities, Areas, Visit Status and Outcome. Nothing ticked means all.",
+            "The figures, charts, written summary and salesman table on the screen follow your choices at once.",
+            "Tap Create PDF report. A popup asks what the report should include before anything is made.",
+          ],
+        },
+        { p: "In the popup you choose:" },
+        {
+          table: {
+            head: ["Choice", "Options"],
+            widths: [1, 3],
+            rows: [
+              ["Report title", "Any title up to 80 characters; the default is Visit Report."],
+              ["Report parts", "Summary report (Visit Status and Outcome), Salesman performance, City and area wise, Detailed visit log. Tick one or several."],
+              ["Elements", "Cover header, Filters used, Key figures, Charts, Areas under each city, Notes column, Shops not visited, Written summary at the end."],
+              ["Colour scheme", "Teal and slate (default), App default blue, Charcoal and green, Burgundy and grey."],
+              ["Page layout", "Portrait (default), Landscape or Automatic (wide tables sideways, the rest upright). All pages are A4."],
+            ],
+          },
+        },
+        {
+          list: [
+            "Every report gets a number such as RPT-202612-EA-017: RPT, the year and month, two letters from the name of the person who made it, and a running number that restarts each month. The number is the PDF file name and is printed on the cover and in the footer of every page.",
+            "Report history, under the figures, lists the reports made with their number, date, maker, parts, period and salesmen. Make again opens the popup with the same choices so a report can be rebuilt with the latest data.",
+            "Download PDF saves the report to your downloads. Open preview shows it in a new tab where the browser allows it.",
+            "Every report has margins, a page number on each page, a running heading after the first page, and table headings repeated on each new page. Long tables continue on the next page.",
+            "Counting follows Home: Success rate and Satisfaction level are measured against all visits counted, and each bar is its count out of all visits counted.",
+            "Shops not visited are the shops assigned to the chosen salesmen (and cities and areas) that had no visit made in the period; the list also shows when each shop was last visited.",
+            "The written summary is worked out from the figures: totals, busiest salesman, city and day, success and satisfaction, coverage, and points needing attention.",
+            "The PDF uses basic fonts, so letters outside English (for example Urdu notes) appear as a question mark.",
+            "A Super User or Admin can only use the tab when the owner account has switched on Reports & Analytics for them; Create PDF report has its own switch.",
+          ],
+        },
+      ),
+      chapter(
+        "14. Settings: User Management",
         { p: "Opens as \"Signed out\". Enter your PIN to use it; it locks again when you leave Settings." },
         {
           table: {
@@ -320,7 +359,7 @@ export function manual(): DocData {
             widths: [1, 3],
             rows: [
               ["Super User", "Everything. At most two. (Shown as Super Admin in the level list.)"],
-              ["Admin", "Sees every salesman's data. Most actions, but not user management. Erasing data, Login Records and Documents only if allowed."],
+              ["Admin", "Sees every salesman's data. Most actions, but not user management. Erasing data, Login Records, Documents and Reports & Analytics only if allowed."],
               ["Agent", "Sees only linked salesmen's data. Records visits and looks after their shops."],
               ["Member", "Sees only linked salesmen's data, with fewer actions."],
               ["Guest", "Sees only linked salesmen's data, mainly to look."],
@@ -333,6 +372,7 @@ export function manual(): DocData {
             "Add user: name, User ID, email (optional), level, 4-digit PIN and, for Agent, Member or Guest, the linked salesmen.",
             "Access: tick or untick each tab, section and action. Salesmen: choose whose data the user sees.",
             "Documents & Version, beside each other user (shown only to the first Super User): switches for each document and for Build & Version. They are off for everyone, the other Super User included, until switched on.",
+            "Reports, beside each Super User and Admin (shown only to the owner account): switches for the Reports & Analytics tab and for Create PDF report. Both are off until switched on.",
             "Login Records, beside the other Super User (shown only to the owner account): switch the Login Records tab on or off for that user, and choose whether the owner account's own login records are visible to them.",
             "Sort users by role, A to Z, or your own manual order.",
             "Statuses Visibility, beside the sort list (Super Users only): untick any Visit Status part, Outcome or Dashboard Card to hide it on Home, then choose Apply For Me (only you), Apply to Selection (tick the users; you are always included) or Apply for all users (replaces any individual choices). A choice made for a user comes before the one for all users. It reaches other devices through sync. No visits are removed and totals and percentages do not change; Home notes how many visits are in hidden statuses.",
@@ -345,7 +385,7 @@ export function manual(): DocData {
         },
       ),
       chapter(
-        "14. Settings: other sections",
+        "15. Settings: other sections",
         { p: "Memory & System Monitor (Super Users): app memory, device storage, offline files, host and cloud response times, cloud data size and live sync. Figures are for this device." },
         { p: "Appearance" },
         {
@@ -371,7 +411,7 @@ export function manual(): DocData {
         { p: "Danger zone: Erase all data clears everything stored on this device, after your PIN. Make sure changes have uploaded and take a backup first." },
       ),
       chapter(
-        "15. Saving, sync and offline use",
+        "16. Saving, sync and offline use",
         {
           list: [
             "Everything is saved on the device first. With internet it is shared with the other devices within moments.",
@@ -385,7 +425,7 @@ export function manual(): DocData {
         { note: "Do not use a private browser window for daily work: what it saves is thrown away." },
       ),
       chapter(
-        "16. Good practice",
+        "17. Good practice",
         {
           list: [
             "Give every person their own User ID. Never share PINs.",

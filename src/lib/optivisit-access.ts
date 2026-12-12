@@ -22,6 +22,9 @@ export type PermissionGroup = { id: string; label: string; items: PermissionItem
  * the order it appears on screen. Ids are stored on each user, so they never change —
  * only labels and grouping follow the app's layout.
  */
+/** The Reports & Analytics tab and its actions. */
+export const isReportsPermission = (permission: string) => permission === "tab.reports" || permission.startsWith("reports.");
+
 export const PERMISSION_CATALOG: PermissionGroup[] = [
   {
     id: "home",
@@ -95,6 +98,14 @@ export const PERMISSION_CATALOG: PermissionGroup[] = [
     ],
   },
   {
+    id: "reports",
+    label: "Reports & Analytics tab",
+    items: [
+      { id: "tab.reports", label: "Open the Reports & Analytics tab" },
+      { id: "reports.pdf", label: "Create and download PDF reports", where: "Reports & Analytics" },
+    ],
+  },
+  {
     id: "settings",
     label: "Settings tab",
     items: [
@@ -145,7 +156,8 @@ export const ROLE_DEFAULTS: Record<Role, string[]> = {
       !["setting.erase", "setting.recentVisits", "retailer.bulkDelete"].includes(p) &&
       !p.startsWith("records.") && // Login Records tab: Super Users only until switched on
       !p.startsWith("docs.") && // Documents: the same
-      !p.startsWith("build.") // Build & Version: the same
+      !p.startsWith("build.") && // Build & Version: the same
+      !isReportsPermission(p) // Reports & Analytics: the same
   ),
   Agent: [
     "tab.dashboard", "tab.visits", "tab.planner", "tab.retailers", "tab.products",
@@ -322,10 +334,15 @@ export function setAccessUserManualOrder(userIds: string[]) {
 }
 
 /**
- * Documents and Build & Version belong to the first Super User. Everyone else, the other
- * Super User included, has only what that account switches on for them.
+ * Documents, Build & Version and Reports & Analytics belong to the first Super User. Everyone
+ * else, the other Super User included, has only what that account switches on for them.
+ * Reports & Analytics can only be switched on for Super Users and Admins.
  */
-export const isOwnerOnly = (permission: string) => permission.startsWith("docs.") || permission.startsWith("build.");
+export const isOwnerOnly = (permission: string) =>
+  permission.startsWith("docs.") || permission.startsWith("build.") || isReportsPermission(permission);
+
+/** Levels that may be given the Reports & Analytics tab. */
+export const canHaveReports = (role: Role) => role === "Super Admin" || role === "Admin";
 
 /** The Super User account made first. */
 export function ownerUserId(users: AppUser[] = accessStore.getUsers()): string | undefined {
@@ -339,8 +356,15 @@ export function setRecordsAccess(userId: string, access: { tab: boolean; owner: 
   );
 }
 
-export function setOwnerGrants(userId: string, grants: string[]) {
-  accessStore.setUsers(accessStore.getUsers().map((u) => (u.id === userId ? { ...u, ownerGrants: grants.filter(isOwnerOnly) } : u)));
+/** Sets the switches within `scope` and leaves the user's other owner switches as they were. */
+export function setOwnerGrants(userId: string, grants: string[], scope: (permission: string) => boolean = isOwnerOnly) {
+  accessStore.setUsers(
+    accessStore
+      .getUsers()
+      .map((u) =>
+        u.id === userId ? { ...u, ownerGrants: [...(u.ownerGrants ?? []).filter((p) => !scope(p)), ...grants.filter(scope)] } : u
+      )
+  );
 }
 
 /** Super Admins are synced to every feature, apart from the first Super User's own sections. */
@@ -351,7 +375,8 @@ export function effectivePermissions(user: AppUser | null): string[] {
   const known = new Set(allPermissionIds());
   let own = user.role === "Super Admin" ? allPermissionIds() : user.permissions.filter((p) => known.has(p));
   if (user.role === "Super Admin" && user.recordsOff) own = own.filter((p) => !p.startsWith("records."));
-  return [...own.filter((p) => !isOwnerOnly(p)), ...(user.ownerGrants ?? []).filter((p) => known.has(p) && isOwnerOnly(p))];
+  const grants = (user.ownerGrants ?? []).filter((p) => known.has(p) && isOwnerOnly(p) && (!isReportsPermission(p) || canHaveReports(user.role)));
+  return [...own.filter((p) => !isOwnerOnly(p)), ...grants];
 }
 
 export function can(user: AppUser | null, permission: string): boolean {

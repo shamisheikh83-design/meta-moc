@@ -21,6 +21,7 @@ const SHARED: Record<BackupKind, { key: string; label: string }[]> = {
     { key: "ov_retailers", label: "Retailers" },
     { key: "ov_salesmen", label: "Salesmen" },
     { key: "ov_shop_acks", label: "Shop acknowledgements" },
+    { key: "ov_report_log", label: "Report history" },
   ],
 };
 

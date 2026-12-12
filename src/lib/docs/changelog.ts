@@ -17,8 +17,12 @@ const Fixed = (area: string, text: string): Change => ({ type: "Fixed", area, te
 export const RELEASES: Release[] = [
   {
     date: "2026-12-13",
-    title: "City wise Summary starts closed and Logout for Super Users",
+    title: "Reports & Analytics, Logout for Super Users and City wise Summary",
     changes: [
+      New("Reports", "Reports & Analytics tab for Super Users and Admins: period, salesmen, city, area, Visit Status and Outcome filters with live figures and a written summary."),
+      New("Reports", "PDF reports with a popup to choose parts (summary, salesman performance, city and area, visit log), elements, colour scheme and page layout."),
+      New("Reports", "Every PDF report gets a number (RPT-year/month-user code-running number), used as the file name and printed on the cover and each footer; Report history lists them with Make again."),
+      New("Access", "The owner account switches the Reports & Analytics tab and PDF creation on for each Super User and Admin; both are off by default."),
       New("Access", "Logout is available beside the other Super User, and Logout all now signs that account out too. The owner account is never signed out by another user."),
       Improved("Home", "The Summary under City wise Analysis is closed until you tap it."),
     ],

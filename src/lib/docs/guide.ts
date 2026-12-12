@@ -11,7 +11,7 @@ export const guide: DocData = {
   sections: [
     topic("Signing in and moving around", [
       "Enter your User ID or email and your 4-digit PIN. Tick \"Keep me logged in\" on your own phone only.",
-      "The menu names are Home, Visits, Planner, Team, Products, Login Records and Settings. You see the tabs your access allows.",
+      "The menu names are Home, Visits, Planner, Team, Products, Reports & Analytics, Login Records and Settings. You see the tabs your access allows.",
       "Phones: the menu is along the bottom. Four tabs stay there; tap More for the others.",
       "Tablets and computers: the menu is a side panel. Tap the arrow at its top to show names or icons only.",
       "The phone's Back button closes the open window, then goes to the earlier tab. To sign out, tap the sign-out icon at the top.",
@@ -65,8 +65,16 @@ export const guide: DocData = {
       "Backup & Restore (Super Users): save Settings or Data to a file, or restore one. Both ask a Super User PIN first.",
       "Documents: troubleshooting chart, this guide, the User Manual, the Change Log and Build, Version & Serialization, each with Download PDF.",
       "Build & Version (at the bottom): the version in use and every release.",
-      "Documents and Build & Version: only the first Super User sees them, and switches them on for others with Documents & Version in User Management.",
+      "Documents, Build & Version and Reports & Analytics: only the first Super User sees them, and switches them on for others with Documents & Version and Reports in User Management.",
       "Danger zone: Erase all data clears this device. Be sure everything has uploaded first.",
+    ]),
+    topic("Reports & Analytics", [
+      "Only Super Users and Admins can have this tab, and the owner account switches it on for them.",
+      "Choose the period, salesmen, cities, areas, Visit Status and Outcome. The figures and the written summary change at once.",
+      "Tap Create PDF report, then tick what to include: report parts, elements, colour scheme and page layout.",
+      "Each report gets a number such as RPT-202612-EA-017, used as the file name and printed on every page. Report history lists them, and Make again rebuilds one.",
+      "Download PDF saves it; Open preview shows it in a new tab. Long tables continue on the next page with their headings repeated.",
+      "The PDF uses basic fonts, so letters outside English appear as a question mark.",
     ]),
     topic("Login Records", [
       "Open the tab and unlock it with your PIN. It locks again when you leave.",

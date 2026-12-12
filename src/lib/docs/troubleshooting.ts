@@ -30,6 +30,12 @@ export const troubleshooting: DocData = {
       ["Some logins are missing from Login Records", "The owner account's own records are hidden from the other Super User unless allowed.", "The owner account switches \"Show my login records\" on with the Login Records button beside that user."],
     ]),
     area("Counts and reports", [
+      ["Reports & Analytics is not in the menu", "Only Super Users and Admins can have it, and only the owner account switches it on.", "Ask the owner account to use the Reports button beside your name in User Management."],
+      ["Create PDF report is greyed out or missing", "No visits and no unvisited shops match the choices, or PDF creation is switched off for you.", "Widen the period or filters, or ask the owner account to switch on Create and download PDF reports."],
+      ["Letters in a PDF show as a question mark", "The PDF uses basic fonts that hold English letters only.", "Notes in other languages cannot be shown in the PDF; they are kept in the app."],
+      ["Open preview does nothing", "The browser blocked the new tab.", "Use Download PDF, or allow pop-ups for this app."],
+      ["A report is missing from Report history", "The history is saved on this device and shared with the cloud like other data.", "Wait for sync, or check you are on the same account; Make again rebuilds a report from its saved choices."],
+      ["A report differs from Home", "The report uses its own period, salesmen and filters.", "Match the period and salesmen; the counting rules are the same."],
       ["New visits are missing from Reports", "The coloured box above Reports: its period and salesmen.", "Tap \"Include up to today\" or \"Show all salesmen\", or tap Change."],
       ["Today, This week or This month shows fewer than expected", "Cards count only inside the chosen period and salesmen.", "Tap Change on the coloured box, or Include up to today."],
       ["Visits tab shows few or no visits", "The period buttons and the salesmen button.", "Choose This month, All time or Custom, and tick the salesmen."],

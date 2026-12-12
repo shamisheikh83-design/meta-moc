@@ -20,7 +20,7 @@ import { closeTopOverlay, guardBackButton } from "@/lib/optivisit-back";
 import { eraseData } from "@/lib/optivisit-db";
 import { checkLoginUser, startLoginTracking } from "@/lib/login-records";
 
-import { LayoutDashboard, ClipboardList, BarChart3, Store, Settings as SettingsIcon, Plus, Trash2, LogOut, MapPin, Phone, User, Users, Calendar as CalendarIcon, Check, X, Pencil, Upload, ChevronDown, Search, ArrowUpDown, TrendingUp, TrendingDown, Minus, Target, Lock, AlertTriangle, Clock, AlertCircle, RotateCcw, Package, ChevronsUpDown, Building2, ThumbsUp, Repeat2, CalendarDays, Download, Sparkles, ListChecks, SlidersHorizontal, ArrowLeftRight, ALargeSmall, ChevronRight, History } from "lucide-react";
+import { FileBarChart, LayoutDashboard, ClipboardList, BarChart3, Store, Settings as SettingsIcon, Plus, Trash2, LogOut, MapPin, Phone, User, Users, Calendar as CalendarIcon, Check, X, Pencil, Upload, ChevronDown, Search, ArrowUpDown, TrendingUp, TrendingDown, Minus, Target, Lock, AlertTriangle, Clock, AlertCircle, RotateCcw, Package, ChevronsUpDown, Building2, ThumbsUp, Repeat2, CalendarDays, Download, Sparkles, ListChecks, SlidersHorizontal, ArrowLeftRight, ALargeSmall, ChevronRight, History } from "lucide-react";
 import { toast } from "sonner";
 import { AlertDialog, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import { AccessControl } from "./AccessControl";
@@ -33,6 +33,7 @@ import { cellOf, missingColumns } from "@/lib/import-columns";
 import { BackupRestore } from "./BackupRestore";
 import { SuperUserPinDialog } from "./SuperUserPinDialog";
 import { LoginRecords } from "./LoginRecords";
+import { ReportsAnalytics } from "./ReportsAnalytics";
 import { ShopFilterBar } from "./ShopFilterBar";
 import { ConnectionDot } from "./ConnectionDot";
 import { NO_SHOP_FILTERS, filterShops, shopFilterOptions, type ShopFilterKey } from "@/lib/retailer-filters";
@@ -48,7 +49,7 @@ import { BuildVersion } from "./BuildVersion";
 
 const OPEN_RETAILERS_EVENT = "ov-open-retailers";
 
-type Tab = "dashboard" | "visits" | "planner" | "retailers" | "products" | "logins" | "settings";
+type Tab = "dashboard" | "visits" | "planner" | "retailers" | "products" | "reports" | "logins" | "settings";
 
 /** In menu order: the phone bar keeps the first four the user may open, the rest go under "More". */
 const MENU: MenuItem<Tab>[] = [
@@ -57,6 +58,7 @@ const MENU: MenuItem<Tab>[] = [
   { id: "planner", label: "Planner", icon: CalendarDays },
   { id: "retailers", label: "Team", icon: Users },
   { id: "products", label: "Products", icon: Package },
+  { id: "reports", label: "Reports", longLabel: "Reports & Analytics", icon: FileBarChart },
   { id: "logins", label: "Logins", longLabel: "Login Records", icon: History },
   { id: "settings", label: "Settings", icon: SettingsIcon },
 ];
@@ -224,7 +226,7 @@ export function OptiVisitApp({ onLock, onLoggedOut }: { onLock: () => void; onLo
               <div className="min-w-0">
                 <div className="truncate text-sm md:text-base font-semibold leading-none">Meta Opti Connect</div>
                 <div className="mt-0.5 truncate text-[0.625rem] capitalize opacity-80">
-                  {tab === "retailers" ? "team" : tab === "logins" ? "login records" : tab}
+                  {tab === "retailers" ? "team" : tab === "logins" ? "login records" : tab === "reports" ? "reports & analytics" : tab}
                 </div>
               </div>
             </div>
@@ -301,6 +303,11 @@ export function OptiVisitApp({ onLock, onLoggedOut }: { onLock: () => void; onLo
           {visibleTabs.includes("products") && (
             <TabsContent value="products">
               <Products products={visibleProducts} currentUser={currentUser} allowed={allowed} refresh={refreshProducts} />
+            </TabsContent>
+          )}
+          {visibleTabs.includes("reports") && (
+            <TabsContent value="reports">
+              <ReportsAnalytics visits={visits} retailers={retailers} salesmen={salesmen} currentUser={currentUser} canPdf={allowed("reports.pdf")} />
             </TabsContent>
           )}
           {visibleTabs.includes("logins") && (
