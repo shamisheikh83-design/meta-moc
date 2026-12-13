@@ -22,6 +22,7 @@ export const RELEASES: Release[] = [
       New("Reports", "Reports & Analytics tab for Super Users and Admins: period, salesmen, city, area, Visit Status and Outcome filters with live figures and a written summary."),
       New("Reports", "PDF reports with a popup to choose parts (summary, salesman performance, city and area, visit log), elements, colour scheme and page layout."),
       New("Reports", "Every PDF report gets a number (RPT-year/month-user code-running number), used as the file name and printed on the cover and each footer; Report history lists them with Make again."),
+      Improved("Reports", "Shop tables also offers Do not Add this, which leaves both shop tables out of the screen and the report."),
       Improved("Access", "All Login Records switches are in one Login Records button beside each user, instead of being split between Access and a separate button."),
       Improved("Settings", "With view-only access off, a user sees no User Management section instead of a message."),
       Improved("Access", "The Live Sync dot colour information is a colour-coded table: dot, you, other users and reason."),

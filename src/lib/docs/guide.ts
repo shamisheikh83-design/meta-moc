@@ -72,7 +72,7 @@ export const guide: DocData = {
       "Only Super Users and Admins can have this tab, and the owner account switches it on for them.",
       "Choose the period, salesmen, cities, areas, Visit Status and Outcome. The figures and the written summary change at once.",
       "The lists offer what was recorded for the chosen salesmen and dates. Each has All and Uncheck All; Cities, Areas, Visit Status and Outcome also have Do not Add this, to leave that field out of the report.",
-      "Visited shops and Not visited shops are listed in two separate tables, and the Salesmen table counts both for each salesman. Shop tables picks which of the two to show.",
+      "Visited shops and Not visited shops are listed in two separate tables, and the Salesmen table counts both for each salesman. Shop tables picks which of the two to show, or Do not Add this to leave both out.",
       "Tap Create PDF report, then tick what to include: report parts, elements, colour scheme and page layout.",
       "Each report gets a number such as RPT-202612-EA-017, used as the file name and printed on every page. Report history lists them, and Make again rebuilds one.",
       "Download PDF saves it; Open preview shows it in a new tab. Long tables continue on the next page with their headings repeated.",

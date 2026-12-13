@@ -130,6 +130,7 @@ const SHOP_LISTS = [
   { id: "both", label: "Visited and Not visited" },
   { id: "visited", label: "Visited only" },
   { id: "unvisited", label: "Not visited only" },
+  { id: "none", label: "Do not Add this" },
 ] as const;
 type ShopList = (typeof SHOP_LISTS)[number]["id"];
 
@@ -150,6 +151,7 @@ function CreateReportDialog({
   open,
   onOpenChange,
   seed,
+  noShopTables,
   number,
   summaryLine,
   build,
@@ -158,6 +160,8 @@ function CreateReportDialog({
   open: boolean;
   onOpenChange: (open: boolean) => void;
   seed: ReportChoices | null;
+  /** Shop tables is set to "Do not Add this": the report gets neither table. */
+  noShopTables: boolean;
   number: string;
   summaryLine: string;
   build: (options: ReportOptions) => Uint8Array<ArrayBuffer>;
@@ -241,7 +245,7 @@ function CreateReportDialog({
         <fieldset className="space-y-1.5">
           <legend className="text-xs font-semibold">Elements</legend>
           <div className="grid gap-1.5 sm:grid-cols-2">
-            {ELEMENTS.map((item) => (
+            {ELEMENTS.filter((item) => !noShopTables || (item.id !== "visited" && item.id !== "unvisited")).map((item) => (
               <label key={item.id} className="flex cursor-pointer items-start gap-2 rounded-lg border p-2 text-xs">
                 <Checkbox className="mt-0.5" checked={elements[item.id]} onCheckedChange={(on) => setChoices({ ...choices, elements: { ...elements, [item.id]: !!on } })} />
                 <span>
@@ -323,8 +327,8 @@ export function ReportsAnalytics({
   const [preset, setPreset] = useState<Preset>("month");
   const [filters, setFilters] = useState<ReportFilters>(() => ({ ...emptyFilters(), ...presetRange("month") }));
   const [shopList, setShopList] = useState<ShopList>("both");
-  const showVisited = shopList !== "unvisited";
-  const showUnvisited = shopList !== "visited";
+  const showVisited = shopList === "both" || shopList === "visited";
+  const showUnvisited = shopList === "both" || shopList === "unvisited";
   const set = (patch: Partial<ReportFilters>) => setFilters((f) => ({ ...f, ...patch }));
   /** Fields with nothing ticked: no report can be made until something is chosen. */
   const [unticked, setUnticked] = useState<PickKey[]>([]);
@@ -429,7 +433,7 @@ export function ReportsAnalytics({
     setUnticked([]);
     setPreset(entry.filters.from || entry.filters.to ? "custom" : "all");
     const { visited: hadVisited, unvisited: hadUnvisited } = entry.options.elements;
-    setShopList(hadVisited && !hadUnvisited ? "visited" : hadUnvisited && !hadVisited ? "unvisited" : "both");
+    setShopList(hadVisited && hadUnvisited ? "both" : hadVisited ? "visited" : hadUnvisited ? "unvisited" : "none");
     // Reports made before the Visited shops table existed have no choice saved for it.
     openDialog({ ...entry.options, elements: { ...entry.options.elements, visited: !!hadVisited } });
   };
@@ -634,6 +638,7 @@ export function ReportsAnalytics({
         key={dlg.key}
         open={dlg.open}
         onOpenChange={(open) => setDlg((d) => ({ ...d, open }))}
+        noShopTables={shopList === "none"}
         seed={dlg.seed ?? { ...DEFAULT_CHOICES, elements: { ...DEFAULT_CHOICES.elements, visited: showVisited, unvisited: showUnvisited } }}
         number={dlg.number}
         summaryLine={summaryLine}

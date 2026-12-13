@@ -332,7 +332,7 @@ export function manual(): DocData {
           list: [
             "Choose the Period (Today, This week, This month, Last 30 days, All time or Custom dates), then Salesmen, Cities, Areas, Visit Status and Outcome. Each starts at All. Cities, Areas, Visit Status and Outcome list only what the chosen salesmen recorded in the chosen dates (Areas also follow the chosen cities); a choice already ticked stays listed.",
             "Inside each list: All ticks everything; Uncheck All unticks everything, so you can tick only what you want (at least one is needed before a PDF can be made). Cities, Areas, Visit Status and Outcome also have Do not Add this, which leaves that field out of the figures, tables and PDF. Leaving out Outcome also drops success rate and satisfaction level; leaving out Visit Status also drops Complaints and Recovery.",
-            "Shop tables chooses which lists to show: Visited and Not visited, Visited only, or Not visited only. The popup starts with the same choice.",
+            "Shop tables chooses which lists to show: Visited and Not visited, Visited only, Not visited only, or Do not Add this. The popup starts with the same choice; with Do not Add this, neither table is on screen or in the report.",
             "The figures, charts, written summary and salesman table on the screen follow your choices at once.",
             "Tap Create PDF report. A popup asks what the report should include before anything is made.",
           ],
